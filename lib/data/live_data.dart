@@ -277,15 +277,41 @@ class MatchDetailsData {
 }
 
 class NewsArticle {
-  final String headline, description, image, link, leagueAr, leagueEn;
+  final String headline, description, image, link, leagueAr, leagueEn, sport, type;
+  final List<String> categories;
   final DateTime? published;
   const NewsArticle(this.headline, this.description, this.image, this.link,
-      this.leagueAr, this.leagueEn, this.published);
+      this.leagueAr, this.leagueEn, this.published,
+      {this.sport = 'soccer', this.type = '', this.categories = const []});
+
+  String get _h => headline.toLowerCase();
   bool get isTransfer =>
-      headline.toLowerCase().contains('transfer') ||
-      headline.toLowerCase().contains('sign') ||
-      headline.toLowerCase().contains('deal') ||
-      headline.toLowerCase().contains('move');
+      _h.contains('transfer') || _h.contains('sign') || _h.contains('deal') ||
+      _h.contains('move') || _h.contains('loan') || _h.contains('join');
+  bool get isOtherSport => sport != 'soccer';
+  bool get isAnalysis =>
+      type.toLowerCase().contains('analysis') ||
+      type.toLowerCase().contains('column') ||
+      _h.contains('analysis') || _h.contains('rankings') ||
+      _h.contains('power rankings') || _h.contains('predicted') ||
+      _h.contains('preview') || _h.contains('talking points');
+  bool get isNational =>
+      _h.contains('national team') || _h.contains('world cup') ||
+      _h.contains('euro 20') || _h.contains('copa america') ||
+      categories.any((c) => c.toLowerCase().contains('national'));
+  bool get isTournament =>
+      leagueEn.contains('Champions') ||
+      _h.contains('champions league') || _h.contains('premier league') ||
+      _h.contains('la liga') || _h.contains('cup') || _h.contains('title race');
+  static const _clubs = [
+    'united', 'city', 'real madrid', 'barcelona', 'liverpool', 'arsenal',
+    'chelsea', 'tottenham', 'bayern', 'psg', 'paris', 'inter', 'milan',
+    'juventus', 'atletico', 'dortmund', 'newcastle', 'aston villa',
+  ];
+  bool get isClub =>
+      _clubs.any((c) => _h.contains(c)) ||
+      categories.any((c) => _clubs.any((k) => c.toLowerCase().contains(k)));
+  bool get isPlayer => !isTransfer && categories.length >= 4;
 }
 
 extension LiveDataDetails on LiveData {
@@ -405,15 +431,17 @@ extension LiveDataDetails on LiveData {
 
   static Future<List<NewsArticle>> _fetchNewsAll() async {
     const sources = [
-      LeagueInfo('eng.1', 'الدوري الإنجليزي', 'Premier League', '🦁'),
-      LeagueInfo('esp.1', 'الدوري الإسباني', 'LaLiga', '🇪🇸'),
-      LeagueInfo('uefa.champions', 'دوري أبطال أوروبا', 'Champions League', '⭐'),
+      ('soccer/eng.1', 'الدوري الإنجليزي', 'Premier League', 'soccer'),
+      ('soccer/esp.1', 'الدوري الإسباني', 'LaLiga', 'soccer'),
+      ('soccer/uefa.champions', 'دوري أبطال أوروبا', 'Champions League', 'soccer'),
+      ('basketball/nba', 'كرة السلة NBA', 'NBA', 'basketball'),
+      ('tennis/atp', 'التنس', 'Tennis', 'tennis'),
     ];
     final results = await Future.wait(sources.map((l) async {
       try {
         final res = await http
             .get(Uri.parse(
-                'https://site.api.espn.com/apis/site/v2/sports/soccer/${l.code}/news?limit=12'))
+                'https://site.api.espn.com/apis/site/v2/sports/${l.$1}/news?limit=12'))
             .timeout(const Duration(seconds: 15));
         if (res.statusCode != 200) return const <NewsArticle>[];
         final d = jsonDecode(res.body) as Map<String, dynamic>;
@@ -431,9 +459,16 @@ extension LiveDataDetails on LiveData {
             (((a['links'] as Map<String, dynamic>?)?['web']
                     as Map<String, dynamic>?)?['href'] as String?) ??
                 '',
-            l.ar,
-            l.en,
+            l.$2,
+            l.$3,
             DateTime.tryParse((a['published'] as String?) ?? ''),
+            sport: l.$4,
+            type: (a['type'] as String?) ?? '',
+            categories: ((a['categories'] as List?) ?? const [])
+                .cast<Map<String, dynamic>>()
+                .map((c) => (c['description'] as String?) ?? '')
+                .where((c) => c.isNotEmpty)
+                .toList(),
           );
         }).where((a) => a.headline.isNotEmpty).toList();
       } catch (_) {

@@ -2,12 +2,18 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import 'package:share_plus/share_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import 'data/live_data.dart';
+import 'data/user_store.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 
-void main() => runApp(const NinetyLiveApp());
+void main() {
+  WidgetsFlutterBinding.ensureInitialized();
+  UserStore.instance.load();
+  runApp(const NinetyLiveApp());
+}
 
 // ---------- الهوية البصرية ----------
 const kBlack = Color(0xFF02040A);
@@ -239,6 +245,13 @@ class _HomeShellState extends State<HomeShell> {
               backgroundColor: Colors.red,
               smallSize: 8,
               child: const Icon(Icons.notifications_outlined),
+            ),
+          ),
+          IconButton(
+            tooltip: s.ar ? 'حسابي والمفضلة' : 'Account & favourites',
+            icon: const Icon(Icons.person_outline),
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute(builder: (_) => AccountPage(s: s)),
             ),
           ),
           IconButton(
@@ -996,6 +1009,35 @@ class RealNewsCard extends StatelessWidget {
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(color: Theme.of(context).hintColor)),
                   ],
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      const Icon(Icons.source_outlined, size: 15, color: kElectric),
+                      const SizedBox(width: 4),
+                      Text('ESPN',
+                          style: TextStyle(
+                              color: Theme.of(context).hintColor,
+                              fontSize: 12,
+                              fontWeight: FontWeight.w700)),
+                      const SizedBox(width: 10),
+                      const Icon(Icons.calendar_today_outlined,
+                          size: 14, color: kElectric),
+                      const SizedBox(width: 4),
+                      Text(
+                          a.published == null
+                              ? ''
+                              : '${a.published!.toLocal().day}/${a.published!.toLocal().month}/${a.published!.toLocal().year}',
+                          style: TextStyle(
+                              color: Theme.of(context).hintColor, fontSize: 12)),
+                      const Spacer(),
+                      IconButton(
+                        visualDensity: VisualDensity.compact,
+                        icon: const Icon(Icons.share_outlined,
+                            size: 19, color: kNeon),
+                        onPressed: () => Share.share('${a.headline}\n${a.link}'),
+                      ),
+                    ],
+                  ),
                 ],
               ),
             ),
@@ -1047,6 +1089,16 @@ class NewsDetailPage extends StatelessWidget {
                 label: Text(s.ar ? 'قراءة الخبر كاملاً من المصدر' : 'Read full story at source',
                     style: const TextStyle(fontWeight: FontWeight.w800)),
               ),
+            const SizedBox(height: 10),
+            OutlinedButton.icon(
+              onPressed: () => Share.share('${a.headline}\n${a.link}'),
+              icon: const Icon(Icons.share_outlined, color: kNeon),
+              label: Text(s.ar ? 'مشاركة الخبر' : 'Share story'),
+            ),
+            const SizedBox(height: 10),
+            Text(
+                '${s.ar ? 'المصدر' : 'Source'}: ESPN • ${a.published == null ? '' : '${a.published!.toLocal().day}/${a.published!.toLocal().month}/${a.published!.toLocal().year}'}',
+                style: TextStyle(color: Theme.of(context).hintColor)),
           ],
         ),
       ),
@@ -1068,7 +1120,17 @@ class _NewsPageState extends State<NewsPage> {
   @override
   Widget build(BuildContext context) {
     final s = widget.s;
-    final cats = [s.allNews, s.football, s.transfers];
+    final cats = s.ar
+        ? [
+            'آخر الأخبار', 'أخبار كرة القدم', 'أخبار الانتقالات', 'أخبار الأندية',
+            'أخبار اللاعبين', 'أخبار المنتخبات', 'أخبار البطولات',
+            'كرة السلة والتنس وغيرها', 'مقالات وتحليلات',
+          ]
+        : [
+            'Latest', 'Football', 'Transfers', 'Clubs', 'Players',
+            'National teams', 'Tournaments', 'Basketball, tennis & more',
+            'Articles & analysis',
+          ];
     return responsive(
       context,
       RefreshIndicator(
@@ -1079,23 +1141,37 @@ class _NewsPageState extends State<NewsPage> {
           future: _future,
           builder: (context, snap) {
             final all = snap.data ?? const <NewsArticle>[];
-            final shown = _cat == 2
-                ? all.where((a) => a.isTransfer).toList()
-                : all;
+            final shown = switch (_cat) {
+              1 => all.where((a) => !a.isOtherSport).toList(),
+              2 => all.where((a) => a.isTransfer).toList(),
+              3 => all.where((a) => a.isClub).toList(),
+              4 => all.where((a) => a.isPlayer).toList(),
+              5 => all.where((a) => a.isNational).toList(),
+              6 => all.where((a) => a.isTournament).toList(),
+              7 => all.where((a) => a.isOtherSport).toList(),
+              8 => all.where((a) => a.isAnalysis).toList(),
+              _ => all,
+            };
             return ListView(
               padding: const EdgeInsets.all(16),
               children: [
                 SectionTitle(s.latestNews),
-                Wrap(
-                  spacing: 8,
-                  children: [
-                    for (var i = 0; i < cats.length; i++)
-                      ChoiceChip(
-                        label: Text(cats[i]),
-                        selected: _cat == i,
-                        onSelected: (_) => setState(() => _cat = i),
-                      ),
-                  ],
+                SizedBox(
+                  height: 42,
+                  child: ListView(
+                    scrollDirection: Axis.horizontal,
+                    children: [
+                      for (var i = 0; i < cats.length; i++)
+                        Padding(
+                          padding: const EdgeInsetsDirectional.only(end: 8),
+                          child: ChoiceChip(
+                            label: Text(cats[i]),
+                            selected: _cat == i,
+                            onSelected: (_) => setState(() => _cat = i),
+                          ),
+                        ),
+                    ],
+                  ),
                 ),
                 const SizedBox(height: 14),
                 if (snap.connectionState == ConnectionState.waiting)
@@ -1109,6 +1185,15 @@ class _NewsPageState extends State<NewsPage> {
                     RealNewsCard(s: s, a: a),
                     const SizedBox(height: 12),
                   ]
+                else if (all.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.all(24),
+                    child: Text(
+                        s.ar
+                            ? 'لا أخبار في هذا القسم حالياً.'
+                            : 'No stories in this section right now.',
+                        textAlign: TextAlign.center),
+                  )
                 else ...[
                   for (final n in kNews) ...[
                     NewsCard(s: s, n: n),
@@ -1332,6 +1417,156 @@ class VideosPage extends StatelessWidget {
             style: TextStyle(color: Theme.of(context).hintColor),
           ),
         ],
+      ),
+    );
+  }
+}
+
+class AccountPage extends StatefulWidget {
+  final S s;
+  const AccountPage({super.key, required this.s});
+  @override
+  State<AccountPage> createState() => _AccountPageState();
+}
+
+class _AccountPageState extends State<AccountPage> {
+  final _nameCtrl = TextEditingController();
+  final _emailCtrl = TextEditingController();
+  final store = UserStore.instance;
+
+  @override
+  void initState() {
+    super.initState();
+    store.load();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = widget.s;
+    return Scaffold(
+      appBar: AppBar(title: Text(s.ar ? 'حسابي والمفضلة' : 'My account & favourites')),
+      body: responsive(
+        context,
+        ListenableBuilder(
+          listenable: store,
+          builder: (context, _) => ListView(
+            padding: const EdgeInsets.all(16),
+            children: [
+              if (!store.hasAccount) ...[
+                SectionTitle(s.ar ? 'إنشاء حساب' : 'Create account'),
+                TextField(
+                  controller: _nameCtrl,
+                  decoration: InputDecoration(
+                    labelText: s.ar ? 'الاسم' : 'Name',
+                    border: const OutlineInputBorder(),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: _emailCtrl,
+                  keyboardType: TextInputType.emailAddress,
+                  decoration: InputDecoration(
+                    labelText: s.ar ? 'البريد الإلكتروني' : 'Email',
+                    border: const OutlineInputBorder(),
+                  ),
+                ),
+                const SizedBox(height: 14),
+                FilledButton(
+                  style: FilledButton.styleFrom(
+                      backgroundColor: kNeon, foregroundColor: kBlack),
+                  onPressed: () {
+                    if (_nameCtrl.text.trim().isEmpty) return;
+                    store.setAccount(_nameCtrl.text, _emailCtrl.text);
+                  },
+                  child: Text(s.ar ? 'إنشاء الحساب' : 'Create account',
+                      style: const TextStyle(fontWeight: FontWeight.w900)),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                    s.ar
+                        ? 'الحساب والمفضلة محفوظة على جهازك حالياً، والمزامنة السحابية تأتي مع Firebase.'
+                        : 'Account and favourites are stored on your device for now; cloud sync comes with Firebase.',
+                    style: TextStyle(color: Theme.of(context).hintColor)),
+              ] else ...[
+                Card(
+                  child: ListTile(
+                    leading: const CircleAvatar(
+                      backgroundColor: kNavyCard,
+                      child: Icon(Icons.person, color: kNeon),
+                    ),
+                    title: Text(store.name,
+                        style: const TextStyle(fontWeight: FontWeight.w900)),
+                    subtitle: Text(store.email),
+                    trailing: IconButton(
+                      icon: const Icon(Icons.logout),
+                      onPressed: store.logout,
+                    ),
+                  ),
+                ),
+              ],
+              const SizedBox(height: 22),
+              SectionTitle(s.ar ? 'فرقي المفضلة ⭐' : 'My favourite teams ⭐'),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  for (final team in kArabicTeams.values.toSet())
+                    FilterChip(
+                      label: Text(team),
+                      selected: store.favTeams.contains(team),
+                      onSelected: (_) => store.toggleTeam(team),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 22),
+              SectionTitle(s.ar ? 'بطولاتي المفضلة' : 'My favourite leagues'),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  for (final l in kLeagues)
+                    FilterChip(
+                      label: Text('${l.emoji} ${s.ar ? l.ar : l.en}'),
+                      selected: store.favLeagues.contains(l.code),
+                      onSelected: (_) => store.toggleLeague(l.code),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 22),
+              SectionTitle(s.ar ? 'مبارياتي المفضلة' : 'My favourite matches'),
+              if (store.favMatches.isEmpty)
+                Text(s.ar
+                    ? 'اضغط نجمة ⭐ على أي مباراة لإضافتها هنا.'
+                    : 'Tap the star on any match to add it here.')
+              else
+                FutureBuilder<List<MatchItem>>(
+                  future: LiveData.fetchMatches(),
+                  builder: (context, snap) {
+                    final favs = (snap.data ?? const <MatchItem>[])
+                        .where((m) => store.favMatches.contains(m.id))
+                        .toList();
+                    if (snap.connectionState == ConnectionState.waiting) {
+                      return const Center(
+                          child: CircularProgressIndicator(color: kNeon));
+                    }
+                    if (favs.isEmpty) {
+                      return Text(s.ar
+                          ? 'مبارياتك المفضلة ليست ضمن مباريات اليوم والغد.'
+                          : 'Your favourite matches are not in today/tomorrow fixtures.');
+                    }
+                    return Column(
+                      children: [
+                        for (final m in favs) ...[
+                          MatchCard(s: s, m: m),
+                          const SizedBox(height: 10),
+                        ],
+                      ],
+                    );
+                  },
+                ),
+            ],
+          ),
+        ),
       ),
     );
   }
