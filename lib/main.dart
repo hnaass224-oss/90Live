@@ -1,4 +1,8 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+
+import 'data/live_data.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 
 void main() => runApp(const NinetyLiveApp());
@@ -49,20 +53,24 @@ class S {
   String get world => ar ? 'العالمية' : 'World';
   String get arab => ar ? 'العربية' : 'Arab';
   String get allTournaments => ar ? 'جميع البطولات' : 'All tournaments';
+  String get breaking => ar ? 'عاجل' : 'Breaking';
+  String get liveNow => ar ? 'المباريات المباشرة الآن' : 'Live now';
+  String get noLive => ar ? 'لا توجد مباريات مباشرة الآن' : 'No live matches right now';
+  String get todayTomorrow => ar ? 'مباريات اليوم والغد' : 'Today & tomorrow';
+  String get topTournaments => ar ? 'أهم البطولات' : 'Top tournaments';
+  String get latestNews => ar ? 'آخر الأخبار الرياضية' : 'Latest sports news';
+  String get mostWatched => ar ? 'المباريات الأكثر مشاهدة' : 'Most watched';
+  String get selectedVideos => ar ? 'فيديوهات وأهداف مختارة' : 'Selected videos & goals';
+  String get topLeaguesTable => ar ? 'جدول ترتيب أهم الدوريات' : 'Top leagues table';
+  String get finished => ar ? 'انتهت' : 'FT';
+  String get notifications => ar ? 'الإشعارات' : 'Notifications';
+  String get search => ar ? 'البحث' : 'Search';
   String get demoNote => ar
-      ? 'بيانات تجريبية — تُربط بالنتائج الحقيقية في المرحلة الثانية'
-      : 'Demo data — real live scores arrive in phase two';
+      ? 'تعذّر جلب النتائج الحقيقية — تُعرض بيانات تجريبية'
+      : 'Could not load live scores — showing demo data';
 }
 
 // ---------- البيانات التجريبية ----------
-class MatchItem {
-  final String leagueAr, leagueEn, homeAr, homeEn, awayAr, awayEn, scorers;
-  final int hs, as_, minute;
-  final bool isLive;
-  const MatchItem(this.leagueAr, this.leagueEn, this.homeAr, this.homeEn,
-      this.awayAr, this.awayEn, this.hs, this.as_, this.minute, this.isLive, this.scorers);
-}
-
 const kMatches = <MatchItem>[
   MatchItem('دوري أبطال أوروبا', 'Champions League', 'ريال مدريد', 'Real Madrid',
       'مانشستر سيتي', 'Man City', 2, 1, 82, true, "فينيسيوس 76' • هالاند 52'"),
@@ -90,14 +98,6 @@ const kNews = <NewsItem>[
       'قبل ساعتين', '2h ago', kFansImg),
 ];
 
-const kTournaments = <(String, String, String)>[
-  ('دوري أبطال أوروبا', 'UEFA Champions League', '⭐'),
-  ('الدوري الإنجليزي', 'Premier League', '🦁'),
-  ('الدوري الإسباني', 'LaLiga', '🇪🇸'),
-  ('الدوري الإيطالي', 'Serie A', '🇮🇹'),
-  ('الدوري الفرنسي', 'Ligue 1', '🇫🇷'),
-  ('الدوري الألماني', 'Bundesliga', '🇩🇪'),
-];
 
 const kStandings = <(String, String, int)>[
   ('ليفربول', 'Liverpool', 45),
@@ -226,6 +226,20 @@ class _HomeShellState extends State<HomeShell> {
         ),
         actions: [
           IconButton(
+            tooltip: s.search,
+            onPressed: () {},
+            icon: const Icon(Icons.search),
+          ),
+          IconButton(
+            tooltip: s.notifications,
+            onPressed: () {},
+            icon: Badge(
+              backgroundColor: Colors.red,
+              smallSize: 8,
+              child: const Icon(Icons.notifications_outlined),
+            ),
+          ),
+          IconButton(
             tooltip: s.ar ? 'English' : 'العربية',
             onPressed: widget.onToggleLang,
             icon: const Icon(Icons.language),
@@ -235,7 +249,6 @@ class _HomeShellState extends State<HomeShell> {
             onPressed: widget.onToggleTheme,
             icon: Icon(widget.isDark ? Icons.light_mode : Icons.dark_mode),
           ),
-          IconButton(onPressed: () {}, icon: const Icon(Icons.search)),
         ],
       ),
       body: AnimatedSwitcher(
@@ -327,6 +340,24 @@ class MatchCard extends StatelessWidget {
   final S s;
   final MatchItem m;
   const MatchCard({super.key, required this.s, required this.m});
+
+  Widget _team(String name, String logo) => Column(
+        children: [
+          if (logo.isNotEmpty)
+            Image.network(logo,
+                width: 40,
+                height: 40,
+                errorBuilder: (_, _, _) => const Text('⚽',
+                    style: TextStyle(fontSize: 30))),
+          const SizedBox(height: 6),
+          Text(name,
+              textAlign: TextAlign.center,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style:
+                  const TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
+        ],
+      );
   @override
   Widget build(BuildContext context) {
     return Card(
@@ -342,7 +373,16 @@ class MatchCard extends StatelessWidget {
                 children: [
                   Text(s.ar ? m.leagueAr : m.leagueEn,
                       style: const TextStyle(color: kElectric, fontWeight: FontWeight.w700)),
-                  if (m.isLive)
+                  if (m.isFinished)
+                    Text(s.finished,
+                        style: TextStyle(
+                            color: Theme.of(context).hintColor,
+                            fontWeight: FontWeight.w800))
+                  else if (m.isUpcoming)
+                    Text(m.kickoff,
+                        style: const TextStyle(
+                            color: kGold, fontWeight: FontWeight.w900))
+                  else if (m.isLive)
                     Container(
                       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
                       decoration: BoxDecoration(
@@ -356,10 +396,10 @@ class MatchCard extends StatelessWidget {
               const SizedBox(height: 14),
               Row(
                 children: [
-                  Expanded(child: Text(s.ar ? m.homeAr : m.homeEn, textAlign: TextAlign.center, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700))),
-                  Text('${m.hs} - ${m.as_}',
-                      style: const TextStyle(fontSize: 30, fontWeight: FontWeight.w900, color: kNeon)),
-                  Expanded(child: Text(s.ar ? m.awayAr : m.awayEn, textAlign: TextAlign.center, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700))),
+                  Expanded(child: _team(s.ar ? m.homeAr : m.homeEn, m.homeLogo)),
+                  Text(m.isUpcoming ? 'VS' : '${m.hs} - ${m.as_}',
+                      style: const TextStyle(fontSize: 28, fontWeight: FontWeight.w900, color: kNeon)),
+                  Expanded(child: _team(s.ar ? m.awayAr : m.awayEn, m.awayLogo)),
                 ],
               ),
               const SizedBox(height: 8),
@@ -383,87 +423,446 @@ class SectionTitle extends StatelessWidget {
 }
 
 // ---------- الصفحات ----------
-class HomePage extends StatelessWidget {
+class HomePage extends StatefulWidget {
   final S s;
   const HomePage({super.key, required this.s});
   @override
+  State<HomePage> createState() => _HomePageState();
+}
+
+class _HomePageState extends State<HomePage> {
+  late Future<List<MatchItem>> _future;
+  Timer? _timer;
+
+  @override
+  void initState() {
+    super.initState();
+    _future = LiveData.fetchMatches();
+    _timer = Timer.periodic(const Duration(minutes: 1), (_) {
+      if (mounted) setState(() => _future = LiveData.fetchMatches(force: true));
+    });
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final s = widget.s;
     return responsive(
       context,
-      ListView(
-        padding: const EdgeInsets.all(16),
-        children: [
-          ClipRRect(
-            borderRadius: BorderRadius.circular(20),
-            child: Stack(
+      RefreshIndicator(
+        color: kNeon,
+        onRefresh: () async =>
+            setState(() => _future = LiveData.fetchMatches(force: true)),
+        child: FutureBuilder<List<MatchItem>>(
+          future: _future,
+          builder: (context, snap) {
+            final real = snap.data ?? const <MatchItem>[];
+            final loading = snap.connectionState == ConnectionState.waiting;
+            final matches = real.isNotEmpty ? real : kMatches;
+            final live = matches.where((m) => m.isLive).toList();
+            final featured = matches
+                .where((m) => m.leagueCode != 'tur.1' && m.leagueCode != 'ksa.1')
+                .take(6)
+                .toList();
+            return ListView(
+              padding: const EdgeInsets.all(16),
               children: [
-                const NetImage(kStadiumImg, height: 190),
-                Positioned.fill(
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      gradient: LinearGradient(
-                        begin: Alignment.topCenter,
-                        end: Alignment.bottomCenter,
-                        colors: [Colors.transparent, kBlack.withValues(alpha: .88)],
-                      ),
-                    ),
+                // الأخبار العاجلة
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                  decoration: BoxDecoration(
+                    gradient: const LinearGradient(
+                        colors: [Color(0xFFB00020), Color(0xFF5E000F)]),
+                    borderRadius: BorderRadius.circular(14),
                   ),
-                ),
-                Positioned(
-                  bottom: 14,
-                  right: 16,
-                  left: 16,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+                  child: Row(
                     children: [
-                      const Text('👑 90Live',
-                          style: TextStyle(
-                              color: Colors.white, fontSize: 26, fontWeight: FontWeight.w900)),
-                      Text(s.tagline, style: const TextStyle(color: kNeon, fontWeight: FontWeight.w700)),
+                      const Icon(Icons.flash_on, color: Colors.white, size: 20),
+                      const SizedBox(width: 8),
+                      Text(s.breaking,
+                          style: const TextStyle(
+                              color: Colors.white, fontWeight: FontWeight.w900)),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Text(
+                          s.ar ? kNews.first.titleAr : kNews.first.titleEn,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(color: Colors.white),
+                        ),
+                      ),
                     ],
                   ),
                 ),
+                const SizedBox(height: 14),
+                // واجهة رئيسية
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(20),
+                  child: Stack(
+                    children: [
+                      const NetImage(kStadiumImg, height: 170),
+                      Positioned.fill(
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(
+                            gradient: LinearGradient(
+                              begin: Alignment.topCenter,
+                              end: Alignment.bottomCenter,
+                              colors: [
+                                Colors.transparent,
+                                kBlack.withValues(alpha: .88)
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                      Positioned(
+                        bottom: 14,
+                        right: 16,
+                        left: 16,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Text('👑 90Live',
+                                style: TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 26,
+                                    fontWeight: FontWeight.w900)),
+                            Text(s.tagline,
+                                style: const TextStyle(
+                                    color: kNeon, fontWeight: FontWeight.w700)),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                // المباريات المباشرة الآن
+                SectionTitle('🔴 ${s.liveNow}'),
+                if (loading)
+                  const Padding(
+                    padding: EdgeInsets.all(24),
+                    child: Center(child: CircularProgressIndicator(color: kNeon)),
+                  )
+                else if (live.isEmpty)
+                  Card(
+                    child: Padding(
+                      padding: const EdgeInsets.all(18),
+                      child: Text(s.noLive, textAlign: TextAlign.center),
+                    ),
+                  )
+                else
+                  for (final m in live) ...[
+                    MatchCard(s: s, m: m),
+                    const SizedBox(height: 12),
+                  ],
+                // مباريات اليوم والغد
+                SectionTitle(s.todayTomorrow),
+                if (!loading)
+                  for (final m in matches.take(6)) ...[
+                    MatchCard(s: s, m: m),
+                    const SizedBox(height: 12),
+                  ],
+                // أهم البطولات
+                SectionTitle(s.topTournaments),
+                SizedBox(
+                  height: 104,
+                  child: ListView.separated(
+                    scrollDirection: Axis.horizontal,
+                    itemCount: kLeagues.length,
+                    separatorBuilder: (_, _) => const SizedBox(width: 10),
+                    itemBuilder: (context, i) {
+                      final l = kLeagues[i];
+                      return SizedBox(
+                        width: 118,
+                        child: Card(
+                          child: InkWell(
+                            borderRadius: BorderRadius.circular(18),
+                            onTap: () => Navigator.of(context).push(
+                              MaterialPageRoute(
+                                builder: (_) => StandingsPage(
+                                    s: s,
+                                    title: s.ar ? l.ar : l.en,
+                                    leagueCode: l.code),
+                              ),
+                            ),
+                            child: Padding(
+                              padding: const EdgeInsets.all(10),
+                              child: Column(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  Text(l.emoji,
+                                      style: const TextStyle(fontSize: 30)),
+                                  const SizedBox(height: 6),
+                                  Text(s.ar ? l.ar : l.en,
+                                      textAlign: TextAlign.center,
+                                      maxLines: 2,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(
+                                          fontWeight: FontWeight.w700,
+                                          fontSize: 12)),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+                ),
+                // المباريات الأكثر مشاهدة
+                SectionTitle('👁 ${s.mostWatched}'),
+                SizedBox(
+                  height: 150,
+                  child: ListView.separated(
+                    scrollDirection: Axis.horizontal,
+                    itemCount: featured.length,
+                    separatorBuilder: (_, _) => const SizedBox(width: 10),
+                    itemBuilder: (context, i) => SizedBox(
+                      width: 300,
+                      child: MatchCard(s: s, m: featured[i]),
+                    ),
+                  ),
+                ),
+                // آخر الأخبار مع الصور
+                SectionTitle(s.latestNews),
+                for (final n in kNews.take(3)) ...[
+                  NewsCard(s: s, n: n),
+                  const SizedBox(height: 12),
+                ],
+                // فيديوهات وأهداف مختارة
+                SectionTitle(s.selectedVideos),
+                SizedBox(
+                  height: 190,
+                  child: ListView.separated(
+                    scrollDirection: Axis.horizontal,
+                    itemCount: 3,
+                    separatorBuilder: (_, _) => const SizedBox(width: 10),
+                    itemBuilder: (context, i) {
+                      final v = [
+                        (s.ar ? 'أهداف مختارة من الجولة' : 'Selected goals', kStadiumImg),
+                        (s.ar ? 'أفضل لقطات المباريات' : 'Best match moments', kBallImg),
+                        (s.ar ? 'كواليس التدريبات' : 'Training behind the scenes', kPlayerImg),
+                      ][i];
+                      return SizedBox(
+                        width: 280,
+                        child: Card(
+                          clipBehavior: Clip.antiAlias,
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Stack(
+                                alignment: Alignment.center,
+                                children: [
+                                  NetImage(v.$2, height: 118),
+                                  Container(
+                                    decoration: BoxDecoration(
+                                      color: kNeon.withValues(alpha: .92),
+                                      shape: BoxShape.circle,
+                                    ),
+                                    padding: const EdgeInsets.all(10),
+                                    child: const Icon(Icons.play_arrow,
+                                        color: kBlack, size: 26),
+                                  ),
+                                ],
+                              ),
+                              Padding(
+                                padding: const EdgeInsets.all(12),
+                                child: Text(v.$1,
+                                    style: const TextStyle(
+                                        fontWeight: FontWeight.w800)),
+                              ),
+                            ],
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+                ),
+                // جدول ترتيب أهم الدوريات
+                SectionTitle(s.topLeaguesTable),
+                const MiniStandings(),
+                if (!loading && real.isEmpty)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 10),
+                    child: Text(s.demoNote,
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                            color: Theme.of(context).hintColor, fontSize: 12)),
+                  ),
+                const SizedBox(height: 12),
               ],
-            ),
-          ),
-          SectionTitle(s.todayMatches),
-          for (final m in kMatches.take(2)) ...[
-            MatchCard(s: s, m: m),
-            const SizedBox(height: 12),
-          ],
-          SectionTitle(s.topNews),
-          for (final n in kNews.take(2)) ...[
-            NewsCard(s: s, n: n),
-            const SizedBox(height: 12),
-          ],
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: 10),
-            child: Text(s.demoNote,
-                textAlign: TextAlign.center,
-                style: TextStyle(color: Theme.of(context).hintColor, fontSize: 12)),
-          ),
-        ],
+            );
+          },
+        ),
       ),
     );
   }
 }
 
-class MatchesPage extends StatelessWidget {
+/// جدول ترتيب مصغّر مع اختيار الدوري.
+class MiniStandings extends StatefulWidget {
+  const MiniStandings({super.key});
+  @override
+  State<MiniStandings> createState() => _MiniStandingsState();
+}
+
+class _MiniStandingsState extends State<MiniStandings> {
+  String _code = 'eng.1';
+  late Future<List<(String, String, int, String)>> _future =
+      LiveData.fetchStandings(_code);
+
+  @override
+  Widget build(BuildContext context) {
+    final ar = Localizations.localeOf(context).languageCode == 'ar';
+    return Column(
+      children: [
+        SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: Row(
+            children: [
+              for (final l in kLeagues.take(6)) ...[
+                ChoiceChip(
+                  label: Text(ar ? l.ar : l.en),
+                  selected: _code == l.code,
+                  onSelected: (_) => setState(() {
+                    _code = l.code;
+                    _future = LiveData.fetchStandings(_code);
+                  }),
+                ),
+                const SizedBox(width: 8),
+              ],
+            ],
+          ),
+        ),
+        const SizedBox(height: 10),
+        FutureBuilder<List<(String, String, int, String)>>(
+          future: _future,
+          builder: (context, snap) {
+            if (snap.connectionState == ConnectionState.waiting) {
+              return const Padding(
+                padding: EdgeInsets.all(20),
+                child: Center(child: CircularProgressIndicator(color: kNeon)),
+              );
+            }
+            final rows = (snap.data ?? const []).take(6).toList();
+            if (rows.isEmpty) {
+              return Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Text(ar ? 'الترتيب غير متاح حالياً' : 'Standings unavailable',
+                      textAlign: TextAlign.center),
+                ),
+              );
+            }
+            return Card(
+              child: Column(
+                children: [
+                  for (var i = 0; i < rows.length; i++)
+                    ListTile(
+                      dense: true,
+                      leading: CircleAvatar(
+                        radius: 15,
+                        backgroundColor: i < 3 ? kGold : kNavyCard,
+                        foregroundColor: i < 3 ? kBlack : Colors.white,
+                        child: Text('${i + 1}',
+                            style: const TextStyle(fontSize: 12)),
+                      ),
+                      title: Row(
+                        children: [
+                          if (rows[i].$4.isNotEmpty) ...[
+                            Image.network(rows[i].$4,
+                                width: 24,
+                                height: 24,
+                                errorBuilder: (_, _, _) =>
+                                    const SizedBox(width: 24)),
+                            const SizedBox(width: 8),
+                          ],
+                          Expanded(
+                            child: Text(ar ? rows[i].$1 : rows[i].$2,
+                                style: const TextStyle(
+                                    fontWeight: FontWeight.w700)),
+                          ),
+                        ],
+                      ),
+                      trailing: Text('${rows[i].$3}',
+                          style: const TextStyle(
+                              fontWeight: FontWeight.w900, color: kNeon)),
+                    ),
+                ],
+              ),
+            );
+          },
+        ),
+      ],
+    );
+  }
+}
+
+class MatchesPage extends StatefulWidget {
   final S s;
   const MatchesPage({super.key, required this.s});
   @override
+  State<MatchesPage> createState() => _MatchesPageState();
+}
+
+class _MatchesPageState extends State<MatchesPage> {
+  late Future<List<MatchItem>> _future;
+  Timer? _timer;
+
+  @override
+  void initState() {
+    super.initState();
+    _future = LiveData.fetchMatches();
+    _timer = Timer.periodic(const Duration(minutes: 1), (_) {
+      if (mounted) setState(() => _future = LiveData.fetchMatches(force: true));
+    });
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final s = widget.s;
     return responsive(
       context,
-      ListView(
-        padding: const EdgeInsets.all(16),
-        children: [
-          SectionTitle(s.matches),
-          for (final m in kMatches) ...[
-            MatchCard(s: s, m: m),
-            const SizedBox(height: 12),
-          ],
-        ],
+      RefreshIndicator(
+        color: kNeon,
+        onRefresh: () async =>
+            setState(() => _future = LiveData.fetchMatches(force: true)),
+        child: FutureBuilder<List<MatchItem>>(
+          future: _future,
+          builder: (context, snap) {
+            if (snap.connectionState == ConnectionState.waiting) {
+              return const Center(
+                  child: CircularProgressIndicator(color: kNeon));
+            }
+            final real = snap.data ?? const <MatchItem>[];
+            final matches = real.isNotEmpty ? real : kMatches;
+            return ListView(
+              padding: const EdgeInsets.all(16),
+              children: [
+                SectionTitle(s.todayTomorrow),
+                for (final m in matches) ...[
+                  MatchCard(s: s, m: m),
+                  const SizedBox(height: 12),
+                ],
+                if (real.isEmpty)
+                  Text(s.demoNote,
+                      textAlign: TextAlign.center,
+                      style: TextStyle(color: Theme.of(context).hintColor)),
+              ],
+            );
+          },
+        ),
       ),
     );
   }
@@ -561,16 +960,20 @@ class TournamentsPage extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 14),
-          for (final t in kTournaments)
+          for (final l in kLeagues)
             Card(
               child: ListTile(
-                leading: Text(t.$3, style: const TextStyle(fontSize: 26)),
-                title: Text(s.ar ? t.$1 : t.$2,
+                leading: Text(l.emoji, style: const TextStyle(fontSize: 26)),
+                title: Text(s.ar ? l.ar : l.en,
                     style: const TextStyle(fontWeight: FontWeight.w800)),
-                subtitle: Text(s.ar ? t.$2 : t.$1),
+                subtitle: Text(s.ar ? l.en : l.ar),
                 trailing: const Icon(Icons.chevron_right, color: kNeon),
                 onTap: () => Navigator.of(context).push(
-                  MaterialPageRoute(builder: (_) => StandingsPage(s: s, title: s.ar ? t.$1 : t.$2)),
+                  MaterialPageRoute(
+                      builder: (_) => StandingsPage(
+                          s: s,
+                          title: s.ar ? l.ar : l.en,
+                          leagueCode: l.code)),
                 ),
               ),
             ),
@@ -589,51 +992,99 @@ class TournamentsPage extends StatelessWidget {
 class StandingsPage extends StatelessWidget {
   final S s;
   final String title;
-  const StandingsPage({super.key, required this.s, required this.title});
+  final String leagueCode;
+  const StandingsPage(
+      {super.key, required this.s, required this.title, this.leagueCode = 'eng.1'});
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(title: Text(s.standings)),
       body: responsive(
         context,
-        ListView(
-          padding: const EdgeInsets.all(16),
-          children: [
-            const Center(child: Text('🏆', style: TextStyle(fontSize: 54))),
-            Center(
-              child: Text(title,
-                  style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w900)),
-            ),
-            const SizedBox(height: 16),
-            Card(
-              child: Padding(
-                padding: const EdgeInsets.all(8),
-                child: Column(
-                  children: [
-                    ListTile(
-                      leading: const Text('#', style: TextStyle(fontWeight: FontWeight.w900)),
-                      title: Text(s.team, style: const TextStyle(fontWeight: FontWeight.w900)),
-                      trailing: Text(s.points, style: const TextStyle(fontWeight: FontWeight.w900)),
-                    ),
-                    const Divider(),
-                    for (var i = 0; i < kStandings.length; i++)
-                      ListTile(
-                        leading: CircleAvatar(
-                          backgroundColor: i < 3 ? kGold : kNavyCard,
-                          foregroundColor: i < 3 ? kBlack : Colors.white,
-                          child: Text('${i + 1}'),
-                        ),
-                        title: Text(s.ar ? kStandings[i].$1 : kStandings[i].$2,
-                            style: const TextStyle(fontWeight: FontWeight.w700)),
-                        trailing: Text('${kStandings[i].$3}',
-                            style: const TextStyle(
-                                fontSize: 17, fontWeight: FontWeight.w900, color: kNeon)),
-                      ),
-                  ],
+        FutureBuilder<List<(String, String, int, String)>>(
+          future: LiveData.fetchStandings(leagueCode),
+          builder: (context, snap) {
+            if (snap.connectionState == ConnectionState.waiting) {
+              return const Center(
+                  child: CircularProgressIndicator(color: kNeon));
+            }
+            final real = snap.data ?? const <(String, String, int, String)>[];
+            final rows = real.isNotEmpty
+                ? real
+                : kStandings.map((e) => (e.$1, e.$2, e.$3, '')).toList();
+            return ListView(
+              padding: const EdgeInsets.all(16),
+              children: [
+                const Center(child: Text('🏆', style: TextStyle(fontSize: 54))),
+                Center(
+                  child: Text(title,
+                      style: const TextStyle(
+                          fontSize: 22, fontWeight: FontWeight.w900)),
                 ),
-              ),
-            ),
-          ],
+                const SizedBox(height: 16),
+                Card(
+                  child: Padding(
+                    padding: const EdgeInsets.all(8),
+                    child: Column(
+                      children: [
+                        ListTile(
+                          leading: const Text('#',
+                              style: TextStyle(fontWeight: FontWeight.w900)),
+                          title: Text(s.team,
+                              style:
+                                  const TextStyle(fontWeight: FontWeight.w900)),
+                          trailing: Text(s.points,
+                              style:
+                                  const TextStyle(fontWeight: FontWeight.w900)),
+                        ),
+                        const Divider(),
+                        for (var i = 0; i < rows.length; i++)
+                          ListTile(
+                            leading: CircleAvatar(
+                              backgroundColor: i < 3 ? kGold : kNavyCard,
+                              foregroundColor:
+                                  i < 3 ? kBlack : Colors.white,
+                              child: Text('${i + 1}'),
+                            ),
+                            title: Row(
+                              children: [
+                                if (rows[i].$4.isNotEmpty) ...[
+                                  Image.network(rows[i].$4,
+                                      width: 28,
+                                      height: 28,
+                                      errorBuilder: (_, _, _) =>
+                                          const SizedBox(width: 28)),
+                                  const SizedBox(width: 10),
+                                ],
+                                Expanded(
+                                  child: Text(
+                                      s.ar ? rows[i].$1 : rows[i].$2,
+                                      style: const TextStyle(
+                                          fontWeight: FontWeight.w700)),
+                                ),
+                              ],
+                            ),
+                            trailing: Text('${rows[i].$3}',
+                                style: const TextStyle(
+                                    fontSize: 17,
+                                    fontWeight: FontWeight.w900,
+                                    color: kNeon)),
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
+                if (real.isEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 10),
+                    child: Text(s.demoNote,
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                            color: Theme.of(context).hintColor, fontSize: 12)),
+                  ),
+              ],
+            );
+          },
         ),
       ),
     );
