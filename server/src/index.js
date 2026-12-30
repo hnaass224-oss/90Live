@@ -24,7 +24,7 @@ async function initRedis() {
   if (!process.env.REDIS_URL) return;
   try {
     const { createClient } = require('redis');
-    redis = createClient({ url: process.env.REDIS_URL });
+    redis = createClient({ url: process.env.REDIS_URL, socket: { connectTimeout: 5000, reconnectStrategy: false } });
     redis.on('error', () => {});
     await redis.connect();
   } catch (_) { redis = null; }
@@ -223,6 +223,9 @@ app.get('/matches/:league', async (req, res) => {
   res.json(data);
 });
 
-initRedis().then(() => {
-  app.listen(PORT, () => console.log(`90Live server on :${PORT}`));
-});
+// افتح المنفذ فوراً حتى لا تتأخر Render، واتصل بـ Redis بالخلفية بمهلة.
+app.listen(PORT, () => console.log(`90Live server on :${PORT}`));
+Promise.race([
+  initRedis(),
+  new Promise(r => setTimeout(r, 8000)),
+]).catch(() => {});
