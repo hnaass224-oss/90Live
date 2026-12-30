@@ -1,11 +1,11 @@
 {
-    "name": "ninety_live",
-    "short_name": "ninety_live",
+    "name": "90Live",
+    "short_name": "90Live",
     "start_url": ".",
     "display": "standalone",
-    "background_color": "#0175C2",
-    "theme_color": "#0175C2",
-    "description": "90Live - live football scores, news, tournaments",
+    "background_color": "#030612",
+    "theme_color": "#030612",
+    "description": "90Live - نتائج المباريات لحظة بلحظة، أخبار وبطولات",
     "orientation": "portrait-primary",
     "prefer_related_applications": false,
     "icons": [

@@ -49,6 +49,14 @@ const kLeagues = <LeagueInfo>[
   LeagueInfo('fra.1', 'الدوري الفرنسي', 'Ligue 1', '🇫🇷'),
   LeagueInfo('tur.1', 'الدوري التركي', 'Turkish Super Lig', '🇹🇷'),
   LeagueInfo('ksa.1', 'الدوري السعودي', 'Saudi Pro League', '🇸🇦'),
+  LeagueInfo('fifa.world', 'كأس العالم', 'FIFA World Cup', '🌍'),
+  LeagueInfo('uefa.euro', 'بطولة أوروبا', 'UEFA Euro', '🏆'),
+  LeagueInfo('conmebol.america', 'كوبا أمريكا', 'Copa América', '🌎'),
+  LeagueInfo('afc.champions', 'دوري أبطال آسيا', 'AFC Champions League', '🌏'),
+  LeagueInfo('caf.champions', 'دوري أبطال أفريقيا', 'CAF Champions League', '🌍'),
+  LeagueInfo('uefa.europa', 'الدوري الأوروبي', 'UEFA Europa League', '🟠'),
+  // الدوري السوري غير متاح في مصدر البيانات الحالي بعد.
+  LeagueInfo('', 'الدوري السوري', 'Syrian Premier League', '🇸🇾'),
 ];
 
 /// أسماء عربية لأشهر الفرق؛ غيرها يظهر بالإنجليزية كما يرد من المصدر.
@@ -628,5 +636,87 @@ extension LiveDataDetails on LiveData {
       ..sort((a, b) => (b.published ?? DateTime(2000))
           .compareTo(a.published ?? DateTime(2000)));
     return all;
+  }
+}
+
+
+class LeaderItem {
+  final String name, team, value, detail;
+  const LeaderItem(this.name, this.team, this.value, this.detail);
+}
+
+extension LiveDataTournament on LiveData {
+  /// الهدافون وصناع الأهداف: (goals, assists)
+  static Future<(List<LeaderItem>, List<LeaderItem>)> fetchLeaders(
+      String leagueCode) async {
+    if (leagueCode.isEmpty) return (const <LeaderItem>[], const <LeaderItem>[]);
+    try {
+      final res = await http
+          .get(Uri.parse(
+              'https://site.api.espn.com/apis/site/v2/sports/soccer/$leagueCode/statistics'))
+          .timeout(const Duration(seconds: 15));
+      if (res.statusCode != 200) return (const <LeaderItem>[], const <LeaderItem>[]);
+      final d = jsonDecode(res.body) as Map<String, dynamic>;
+      List<LeaderItem> cat(String name) {
+        for (final c in ((d['stats'] as List?) ?? const [])
+            .cast<Map<String, dynamic>>()) {
+          if (c['name'] == name) {
+            return ((c['leaders'] as List?) ?? const [])
+                .cast<Map<String, dynamic>>()
+                .map((l) => LeaderItem(
+                      ((l['athlete'] as Map<String, dynamic>?)?['displayName']
+                              as String?) ??
+                          '',
+                      ((l['athlete'] as Map<String, dynamic>?)?['team']
+                              as Map<String, dynamic>?)?['displayName']
+                              as String? ??
+                          '',
+                      '${(l['value'] as num?)?.toInt() ?? ''}',
+                      (l['displayValue'] as String?) ?? '',
+                    ))
+                .toList();
+          }
+        }
+        return const [];
+      }
+
+      return (cat('goalsLeaders'), cat('assistsLeaders'));
+    } catch (_) {
+      return (const <LeaderItem>[], const <LeaderItem>[]);
+    }
+  }
+
+  static Future<List<NewsArticle>> fetchLeagueNews(
+      LeagueInfo league) async {
+    if (league.code.isEmpty) return const [];
+    try {
+      final res = await http
+          .get(Uri.parse(
+              'https://site.api.espn.com/apis/site/v2/sports/soccer/${league.code}/news?limit=15'))
+          .timeout(const Duration(seconds: 15));
+      if (res.statusCode != 200) return const [];
+      final d = jsonDecode(res.body) as Map<String, dynamic>;
+      return ((d['articles'] as List?) ?? const [])
+          .cast<Map<String, dynamic>>()
+          .map((a) {
+        final images = (a['images'] as List?) ?? const [];
+        return NewsArticle(
+          (a['headline'] as String?) ?? '',
+          (a['description'] as String?) ?? '',
+          images.isEmpty
+              ? ''
+              : (((images.first as Map<String, dynamic>)['url']) as String?) ??
+                  '',
+          (((a['links'] as Map<String, dynamic>?)?['web']
+                  as Map<String, dynamic>?)?['href'] as String?) ??
+              '',
+          league.ar,
+          league.en,
+          DateTime.tryParse((a['published'] as String?) ?? ''),
+        );
+      }).where((a) => a.headline.isNotEmpty).toList();
+    } catch (_) {
+      return const [];
+    }
   }
 }
