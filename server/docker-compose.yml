@@ -1,0 +1,23 @@
+# تشغيل محلي: docker compose up
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_DB: ninety_live
+      POSTGRES_USER: ninety
+      POSTGRES_PASSWORD: ninety
+    ports: ["5432:5432"]
+    volumes: ["pgdata:/var/lib/postgresql/data"]
+  cache:
+    image: redis:7
+    ports: ["6379:6379"]
+  server:
+    build: .
+    environment:
+      DATABASE_URL: postgres://ninety:ninety@db:5432/ninety_live
+      REDIS_URL: redis://cache:6379
+      JWT_SECRET: change-me
+    ports: ["8080:8080"]
+    depends_on: [db, cache]
+volumes:
+  pgdata:
