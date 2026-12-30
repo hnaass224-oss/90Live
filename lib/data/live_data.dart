@@ -944,6 +944,26 @@ class VideoItem {
   const VideoItem(this.headline, this.thumbnail, this.url, this.durationSec);
   String get durationLabel =>
       '${durationSec ~/ 60}:${(durationSec % 60).toString().padLeft(2, '0')}';
+
+  /// تصنيف الفيديو من عنوانه.
+  String get category {
+    final h = headline.toLowerCase();
+    if (h.contains('highlight') || h.contains('recap') || h.contains('summary')) {
+      return 'summary';
+    }
+    if (h.contains('goal')) return 'goals';
+    if (h.contains('press conference') || h.contains('manager') ||
+        h.contains('coach')) {
+      return 'press';
+    }
+    if (h.contains('interview') || h.contains('speaks') || h.contains('reacts')) {
+      return 'interview';
+    }
+    if (h.contains('best') || h.contains('top ') || h.contains('moments')) {
+      return 'best';
+    }
+    return 'analysis';
+  }
 }
 
 extension LiveDataVideos on LiveData {
@@ -956,7 +976,7 @@ extension LiveDataVideos on LiveData {
 
   static Future<List<VideoItem>> _fetchVideos() async {
     final matches = await LiveData.fetchMatches();
-    final targets = matches.where((m) => m.isReal).take(8).toList();
+    final targets = matches.where((m) => m.isReal).take(14).toList();
     final results = await Future.wait(targets.map((m) async {
       try {
         final res = await http

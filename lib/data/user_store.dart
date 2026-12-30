@@ -247,3 +247,69 @@ class AdminStore extends ChangeNotifier {
     notifyListeners();
   }
 }
+
+/// توقعات المباريات وتصويت الجمهور (محلي).
+class PredictionsStore extends ChangeNotifier {
+  static final PredictionsStore instance = PredictionsStore._();
+  PredictionsStore._();
+  Map<String, String> picks = {}; // matchId -> home|draw|away
+  String pollVote = '';
+  String pollDay = '';
+  bool loaded = false;
+
+  Future<void> load() async {
+    if (loaded) return;
+    final p = await SharedPreferences.getInstance();
+    picks = {
+      for (final e in (p.getStringList('predictions') ?? const []))
+        if (e.contains('|')) e.split('|')[0]: e.split('|')[1]
+    };
+    pollVote = p.getString('pollVote') ?? '';
+    pollDay = p.getString('pollDay') ?? '';
+    loaded = true;
+    notifyListeners();
+  }
+
+  Future<void> _save() async {
+    final p = await SharedPreferences.getInstance();
+    await p.setStringList(
+        'predictions', picks.entries.map((e) => '${e.key}|${e.value}').toList());
+    await p.setString('pollVote', pollVote);
+    await p.setString('pollDay', pollDay);
+    notifyListeners();
+  }
+
+  Future<void> pick(String matchId, String choice) async {
+    picks[matchId] = choice;
+    await _save();
+  }
+
+  String get todayKey {
+    final d = DateTime.now();
+    return '${d.year}-${d.month}-${d.day}';
+  }
+
+  bool get votedToday => pollDay == todayKey && pollVote.isNotEmpty;
+
+  Future<void> vote(String choice) async {
+    pollVote = choice;
+    pollDay = todayKey;
+    await _save();
+  }
+
+  /// نقاط التوقعات الصحيحة لمباريات منتهية (3 نقاط لكل توقع صحيح).
+  int points(List<dynamic> matches) {
+    var pts = 0;
+    for (final m in matches) {
+      final pick = picks[m.id];
+      if (pick == null || !m.isFinished) continue;
+      final actual = m.hs > m.as_
+          ? 'home'
+          : m.hs < m.as_
+              ? 'away'
+              : 'draw';
+      if (pick == actual) pts += 3;
+    }
+    return pts;
+  }
+}

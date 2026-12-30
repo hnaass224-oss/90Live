@@ -14,6 +14,7 @@ void main() {
   UserStore.instance.load();
   NotificationsStore.instance.load();
   AdminStore.instance.load();
+  PredictionsStore.instance.load();
   runApp(const NinetyLiveApp());
 }
 
@@ -574,6 +575,57 @@ class MatchCard extends StatelessWidget {
               ),
               const SizedBox(height: 8),
               Text(m.scorers, style: TextStyle(color: Theme.of(context).hintColor)),
+              if (m.isReal && m.id.isNotEmpty)
+                ListenableBuilder(
+                  listenable: PredictionsStore.instance,
+                  builder: (context, _) {
+                    final pick = PredictionsStore.instance.picks[m.id];
+                    final actual = m.hs > m.as_
+                        ? 'home'
+                        : m.hs < m.as_
+                            ? 'away'
+                            : 'draw';
+                    if (m.isFinished && pick != null) {
+                      final correct = pick == actual;
+                      return Padding(
+                        padding: const EdgeInsets.only(top: 8),
+                        child: Text(
+                            correct
+                                ? (s.ar
+                                    ? '🎯 توقعك صحيح! +3 نقاط'
+                                    : '🎯 Correct prediction! +3 pts')
+                                : (s.ar
+                                    ? 'توقعك لم يصب هذه المرة'
+                                    : 'Your prediction missed'),
+                            style: TextStyle(
+                                color: correct ? kNeon : kGold,
+                                fontWeight: FontWeight.w800)),
+                      );
+                    }
+                    if (!m.isUpcoming) return const SizedBox.shrink();
+                    Widget chip(String choice, String label) => ChoiceChip(
+                          label: Text(label),
+                          selected: pick == choice,
+                          onSelected: (_) =>
+                              PredictionsStore.instance.pick(m.id, choice),
+                        );
+                    return Padding(
+                      padding: const EdgeInsets.only(top: 10),
+                      child: Wrap(
+                        spacing: 8,
+                        alignment: WrapAlignment.center,
+                        children: [
+                          Text(s.ar ? 'توقعك:' : 'Your prediction:',
+                              style: const TextStyle(
+                                  fontWeight: FontWeight.w800)),
+                          chip('home', s.ar ? m.homeAr : m.homeEn),
+                          chip('draw', s.ar ? 'تعادل' : 'Draw'),
+                          chip('away', s.ar ? m.awayAr : m.awayEn),
+                        ],
+                      ),
+                    );
+                  },
+                ),
             ],
           ),
         ),
@@ -793,6 +845,8 @@ class _HomePageState extends State<HomePage> {
                   ),
                 ),
                 // المباريات الأكثر مشاهدة
+                const SizedBox(height: 16),
+                FanPollCard(s: s, matches: matches),
                 SectionTitle('👁 ${s.mostWatched}'),
                 SizedBox(
                   height: 150,
@@ -1402,75 +1456,7 @@ class _NewsPageState extends State<NewsPage> {
                       style: TextStyle(color: Theme.of(context).hintColor)),
                 ],
                 const SizedBox(height: 22),
-                SectionTitle(s.ar ? 'فيديوهات 🎬' : 'Videos 🎬'),
-                FutureBuilder<List<VideoItem>>(
-                  future: LiveDataVideos.fetchVideos(),
-                  builder: (context, vs) {
-                    final vids = vs.data ?? const <VideoItem>[];
-                    if (vs.connectionState == ConnectionState.waiting) {
-                      return const Center(
-                          child: CircularProgressIndicator(color: kNeon));
-                    }
-                    if (vids.isEmpty) {
-                      return Text(s.ar
-                          ? 'لا فيديوهات متاحة حالياً.'
-                          : 'No videos available right now.');
-                    }
-                    return Column(
-                      children: [
-                        for (final v in vids) ...[
-                          Card(
-                            clipBehavior: Clip.antiAlias,
-                            child: InkWell(
-                              onTap: () => launchUrl(Uri.parse(v.url),
-                                  mode: LaunchMode.externalApplication),
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Stack(
-                                    alignment: Alignment.center,
-                                    children: [
-                                      if (v.thumbnail.isNotEmpty)
-                                        NetImage(v.thumbnail, height: 190),
-                                      Container(
-                                        decoration: BoxDecoration(
-                                          color: kNeon.withValues(alpha: .92),
-                                          shape: BoxShape.circle,
-                                        ),
-                                        padding: const EdgeInsets.all(14),
-                                        child: const Icon(Icons.play_arrow,
-                                            color: kBlack, size: 34),
-                                      ),
-                                    ],
-                                  ),
-                                  Padding(
-                                    padding: const EdgeInsets.all(14),
-                                    child: Row(
-                                      children: [
-                                        Expanded(
-                                          child: Text(v.headline,
-                                              style: const TextStyle(
-                                                  fontSize: 16,
-                                                  fontWeight: FontWeight.w800)),
-                                        ),
-                                        if (v.durationSec > 0)
-                                          Text(v.durationLabel,
-                                              style: const TextStyle(
-                                                  color: kElectric,
-                                                  fontWeight: FontWeight.w800)),
-                                      ],
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ),
-                          const SizedBox(height: 12),
-                        ],
-                      ],
-                    );
-                  },
-                ),
+                VideosSection(s: s),
               ],
             );
           },
@@ -2634,6 +2620,7 @@ class _AdminPageState extends State<AdminPage> {
   void initState() {
     super.initState();
     AdminStore.instance.load();
+  PredictionsStore.instance.load();
   }
 
   @override
@@ -3136,6 +3123,221 @@ class SettingsPage extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+class FanPollCard extends StatelessWidget {
+  final S s;
+  final List<MatchItem> matches;
+  const FanPollCard({super.key, required this.s, required this.matches});
+  @override
+  Widget build(BuildContext context) {
+    final upcoming = matches.where((m) => m.isUpcoming).toList();
+    if (upcoming.isEmpty) return const SizedBox.shrink();
+    final m = upcoming.first;
+    final store = PredictionsStore.instance;
+    return ListenableBuilder(
+      listenable: store,
+      builder: (context, _) {
+        final pts = store.points(matches);
+        return Card(
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                          s.ar ? '🗳 تصويت الجمهور اليوم' : '🗳 Fan poll today',
+                          style: const TextStyle(
+                              fontSize: 17, fontWeight: FontWeight.w900)),
+                    ),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 10, vertical: 4),
+                      decoration: BoxDecoration(
+                        color: kGold.withValues(alpha: .2),
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                      child: Text(
+                          '🎯 ${s.ar ? 'نقاط توقعاتي' : 'My prediction points'}: $pts',
+                          style: const TextStyle(fontWeight: FontWeight.w900)),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                Text(
+                    '${s.ar ? 'من يفوز؟' : 'Who wins?'} ${s.ar ? m.homeAr : m.homeEn} × ${s.ar ? m.awayAr : m.awayEn}',
+                    style: const TextStyle(fontWeight: FontWeight.w700)),
+                const SizedBox(height: 10),
+                Wrap(
+                  spacing: 8,
+                  children: [
+                    for (final (choice, label) in [
+                      ('home', s.ar ? m.homeAr : m.homeEn),
+                      ('draw', s.ar ? 'تعادل' : 'Draw'),
+                      ('away', s.ar ? m.awayAr : m.awayEn),
+                    ])
+                      ChoiceChip(
+                        label: Text(label),
+                        selected: store.votedToday && store.pollVote == choice,
+                        onSelected: (_) {
+                          store.vote(choice);
+                          store.pick(m.id, choice);
+                        },
+                      ),
+                  ],
+                ),
+                if (store.votedToday)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 8),
+                    child: Text(
+                        s.ar
+                            ? 'تم تسجيل صوتك وتوقعك لهذه المباراة ✅'
+                            : 'Your vote and prediction are saved ✅',
+                        style: const TextStyle(color: kNeon)),
+                  ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+class VideosSection extends StatefulWidget {
+  final S s;
+  const VideosSection({super.key, required this.s});
+  @override
+  State<VideosSection> createState() => _VideosSectionState();
+}
+
+class _VideosSectionState extends State<VideosSection> {
+  String _cat = 'all';
+  @override
+  Widget build(BuildContext context) {
+    final s = widget.s;
+    final cats = <(String, String)>[
+      ('all', s.ar ? 'الكل' : 'All'),
+      ('summary', s.ar ? 'ملخصات المباريات' : 'Match summaries'),
+      ('goals', s.ar ? 'أهداف المباريات' : 'Goals'),
+      ('press', s.ar ? 'المؤتمرات الصحفية' : 'Press conferences'),
+      ('interview', s.ar ? 'مقابلات اللاعبين' : 'Player interviews'),
+      ('analysis', s.ar ? 'فيديوهات تحليلية' : 'Analysis'),
+      ('best', s.ar ? 'أفضل لقطات الأسبوع' : 'Best of the week'),
+    ];
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        SectionTitle(s.ar ? 'فيديوهات 🎬' : 'Videos 🎬'),
+        SizedBox(
+          height: 42,
+          child: ListView(
+            scrollDirection: Axis.horizontal,
+            children: [
+              for (final c in cats)
+                Padding(
+                  padding: const EdgeInsetsDirectional.only(end: 8),
+                  child: ChoiceChip(
+                    label: Text(c.$2),
+                    selected: _cat == c.$1,
+                    onSelected: (_) => setState(() => _cat = c.$1),
+                  ),
+                ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 12),
+        FutureBuilder<List<VideoItem>>(
+          future: LiveDataVideos.fetchVideos(),
+          builder: (context, vs) {
+            final all = vs.data ?? const <VideoItem>[];
+            final vids =
+                _cat == 'all' ? all : all.where((v) => v.category == _cat).toList();
+            if (vs.connectionState == ConnectionState.waiting) {
+              return const Center(
+                  child: CircularProgressIndicator(color: kNeon));
+            }
+            if (vids.isEmpty) {
+              return Text(s.ar
+                  ? 'لا فيديوهات في هذا القسم حالياً من المصدر الرسمي.'
+                  : 'No videos in this section from the official source right now.');
+            }
+            return Column(
+              children: [
+                for (final v in vids) ...[
+                  Card(
+                    clipBehavior: Clip.antiAlias,
+                    child: InkWell(
+                      onTap: () => launchUrl(Uri.parse(v.url),
+                          mode: LaunchMode.externalApplication),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Stack(
+                            alignment: Alignment.center,
+                            children: [
+                              if (v.thumbnail.isNotEmpty)
+                                NetImage(v.thumbnail, height: 190),
+                              Container(
+                                decoration: BoxDecoration(
+                                  color: kNeon.withValues(alpha: .92),
+                                  shape: BoxShape.circle,
+                                ),
+                                padding: const EdgeInsets.all(14),
+                                child: const Icon(Icons.play_arrow,
+                                    color: kBlack, size: 34),
+                              ),
+                            ],
+                          ),
+                          Padding(
+                            padding: const EdgeInsets.all(14),
+                            child: Row(
+                              children: [
+                                Expanded(
+                                  child: Text(v.headline,
+                                      style: const TextStyle(
+                                          fontSize: 16,
+                                          fontWeight: FontWeight.w800)),
+                                ),
+                                if (v.durationSec > 0)
+                                  Text(v.durationLabel,
+                                      style: const TextStyle(
+                                          color: kElectric,
+                                          fontWeight: FontWeight.w800)),
+                              ],
+                            ),
+                          ),
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(14, 0, 14, 12),
+                            child: Text(
+                                s.ar
+                                    ? 'المصدر الرسمي: ESPN • يفتح عند المصدر'
+                                    : 'Official source: ESPN • opens at source',
+                                style: TextStyle(
+                                    color: Theme.of(context).hintColor,
+                                    fontSize: 12)),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                ],
+              ],
+            );
+          },
+        ),
+        Text(
+            s.ar
+                ? 'الفيديوهات والبث المباشر من مصادر مرخصة فقط مع احترام حقوق النشر؛ لا نعرض روابط عشوائية.'
+                : 'Videos and live streams come only from licensed sources respecting copyright; no random links.',
+            style: TextStyle(color: Theme.of(context).hintColor, fontSize: 12)),
+      ],
     );
   }
 }
