@@ -13,6 +13,7 @@ class UserStore extends ChangeNotifier {
   Set<String> favLeagues = {};
   Set<String> favMatches = {};
   Set<String> favPlayers = {}; // id|leagueCode|name
+  int accentIndex = 0; // 0 neon, 1 electric, 2 gold
   bool loaded = false;
 
   bool get hasAccount => name.isNotEmpty;
@@ -26,6 +27,7 @@ class UserStore extends ChangeNotifier {
     favLeagues = (p.getStringList('favLeagues') ?? const []).toSet();
     favMatches = (p.getStringList('favMatches') ?? const []).toSet();
     favPlayers = (p.getStringList('favPlayers') ?? const []).toSet();
+    accentIndex = p.getInt('accentIndex') ?? 0;
     loaded = true;
     notifyListeners();
   }
@@ -38,6 +40,7 @@ class UserStore extends ChangeNotifier {
     await p.setStringList('favLeagues', favLeagues.toList());
     await p.setStringList('favMatches', favMatches.toList());
     await p.setStringList('favPlayers', favPlayers.toList());
+    await p.setInt('accentIndex', accentIndex);
     notifyListeners();
   }
 
@@ -77,6 +80,11 @@ class UserStore extends ChangeNotifier {
     await _save();
   }
 
+  Future<void> setAccent(int i) async {
+    accentIndex = i;
+    await _save();
+  }
+
   bool isFavPlayer(String id) =>
       favPlayers.any((e) => e.split('|').first == id);
 }
@@ -103,7 +111,16 @@ class NotificationsStore extends ChangeNotifier {
   static final NotificationsStore instance = NotificationsStore._();
   NotificationsStore._();
 
-  bool goals = true, kickoff = true, fulltime = true, news = false;
+  bool goals = true,
+      kickoff = true,
+      halftime = true,
+      fulltime = true,
+      redCard = true,
+      lineup = true,
+      clubNews = false,
+      transfers = false,
+      news = false;
+  Set<String> seenHeadlines = {};
   List<AppNotification> items = [];
   bool loaded = false;
 
@@ -114,8 +131,14 @@ class NotificationsStore extends ChangeNotifier {
     final p = await SharedPreferences.getInstance();
     goals = p.getBool('nGoals') ?? true;
     kickoff = p.getBool('nKickoff') ?? true;
+    halftime = p.getBool('nHalftime') ?? true;
     fulltime = p.getBool('nFulltime') ?? true;
+    redCard = p.getBool('nRedCard') ?? true;
+    lineup = p.getBool('nLineup') ?? true;
+    clubNews = p.getBool('nClubNews') ?? false;
+    transfers = p.getBool('nTransfers') ?? false;
     news = p.getBool('nNews') ?? false;
+    seenHeadlines = (p.getStringList('seenHeadlines') ?? const []).toSet();
     items = (p.getStringList('notifications') ?? const [])
         .map(AppNotification.decode)
         .whereType<AppNotification>()
@@ -128,8 +151,14 @@ class NotificationsStore extends ChangeNotifier {
     final p = await SharedPreferences.getInstance();
     await p.setBool('nGoals', goals);
     await p.setBool('nKickoff', kickoff);
+    await p.setBool('nHalftime', halftime);
     await p.setBool('nFulltime', fulltime);
+    await p.setBool('nRedCard', redCard);
+    await p.setBool('nLineup', lineup);
+    await p.setBool('nClubNews', clubNews);
+    await p.setBool('nTransfers', transfers);
     await p.setBool('nNews', news);
+    await p.setStringList('seenHeadlines', seenHeadlines.take(100).toList());
     await p.setStringList(
         'notifications', items.take(50).map((n) => n.encode()).toList());
     notifyListeners();
@@ -141,11 +170,26 @@ class NotificationsStore extends ChangeNotifier {
         goals = value;
       case 'kickoff':
         kickoff = value;
+      case 'halftime':
+        halftime = value;
       case 'fulltime':
         fulltime = value;
+      case 'redCard':
+        redCard = value;
+      case 'lineup':
+        lineup = value;
+      case 'clubNews':
+        clubNews = value;
+      case 'transfers':
+        transfers = value;
       case 'news':
         news = value;
     }
+    await _save();
+  }
+
+  Future<void> markHeadlineSeen(String headline) async {
+    seenHeadlines.add(headline);
     await _save();
   }
 

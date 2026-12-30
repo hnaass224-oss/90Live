@@ -238,33 +238,107 @@ class _HomeShellState extends State<HomeShell> {
         u.favLeagues.contains(m.leagueCode);
   }
 
+  final Set<String> _seenEvents = {};
+  final Set<String> _lineupNotified = {};
+
+  Future<void> _notify(String headline, String body) async {
+    final s = widget.s;
+    final title = s.ar ? '90Live إشعار مباشر' : '90Live live alert';
+    await NotificationsStore.instance.add(title, '$headline\n$body');
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('$headline  $body')),
+      );
+    }
+  }
+
   Future<void> _checkAlerts() async {
     final matches = await LiveData.fetchMatches(force: _prev.isNotEmpty);
     final s = widget.s;
     final store = NotificationsStore.instance;
     for (final m in matches) {
+      if (!_isFav(m)) continue;
       final prev = _prev[m.id];
-      if (prev == null || !_isFav(m)) continue;
+      final score = '${m.hs} - ${m.as_}';
       final label =
-          '${s.ar ? m.homeAr : m.homeEn} ${m.hs} - ${m.as_} ${s.ar ? m.awayAr : m.awayEn}';
-      String? title;
-      if (store.goals && (m.hs != prev.hs || m.as_ != prev.as_)) {
-        title = s.ar ? '⚽ هدف!' : '⚽ Goal!';
-      } else if (store.kickoff && prev.isUpcoming && m.isLive) {
-        title = s.ar ? '🏁 بدأت المباراة' : '🏁 Kickoff';
-      } else if (store.fulltime && prev.isLive && m.isFinished) {
-        title = s.ar ? '⏱ انتهت المباراة' : '⏱ Full time';
+          '${s.ar ? m.homeAr : m.homeEn} $score ${s.ar ? m.awayAr : m.awayEn}';
+      if (prev != null) {
+        if (store.goals && (m.hs != prev.hs || m.as_ != prev.as_)) {
+          await _notify(
+              s.ar ? '$score تم تسجيل هدف! ⚽' : '$score Goal! ⚽',
+              s.ar
+                  ? 'هدف لصالح الفريق الذي تتابعه. $label'
+                  : 'A goal in a match you follow. $label');
+        } else if (store.kickoff && prev.isUpcoming && m.isLive) {
+          await _notify(s.ar ? '🏁 بدأت المباراة' : '🏁 Kickoff', label);
+        } else if (store.fulltime && prev.isLive && m.isFinished) {
+          await _notify(
+              s.ar ? '⏱ انتهت المباراة $score' : '⏱ Full time $score', label);
+        }
       }
-      if (title != null) {
-        await store.add(title, label);
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text('$title  $label')),
-          );
+      // أحداث تفصيلية: نهاية الشوط الأول، بطاقة حمراء، التشكيلة
+      if ((store.halftime || store.redCard || store.lineup) &&
+          (m.isLive || m.isUpcoming)) {
+        final d = await LiveDataDetails.fetchMatchDetails(m.leagueCode, m.id);
+        if (d != null) {
+          for (final e in d.events) {
+            final key = '${m.id}|${e.clock}|${e.type}|${e.participants}';
+            if (_seenEvents.contains(key)) continue;
+            final firstCheck = _prev.isEmpty;
+            _seenEvents.add(key);
+            if (firstCheck) continue;
+            final type = e.type.toLowerCase();
+            if (store.halftime && type.contains('halftime')) {
+              await _notify(
+                  s.ar
+                      ? '⏱ نهاية الشوط الأول $score'
+                      : '⏱ Half time $score',
+                  label);
+            } else if (store.redCard && type.contains('red')) {
+              await _notify(
+                  s.ar ? '🟥 بطاقة حمراء!' : '🟥 Red card!',
+                  '${e.participants.join(' ')} • $label');
+            }
+          }
+          if (store.lineup &&
+              m.isUpcoming &&
+              d.rosters.any((r) => r.starters.isNotEmpty) &&
+              !_lineupNotified.contains(m.id)) {
+            final firstCheck = _prev.isEmpty;
+            _lineupNotified.add(m.id);
+            if (!firstCheck) {
+              await _notify(
+                  s.ar ? '📋 صدرت تشكيلة الفريق' : '📋 Lineup announced',
+                  label);
+            }
+          }
         }
       }
     }
     _prev = {for (final m in matches) m.id: m};
+
+    // أخبار النادي المفضل والانتقالات
+    if (store.clubNews || store.transfers) {
+      final articles = await LiveDataDetails.fetchNews();
+      final favs = UserStore.instance.favTeams;
+      for (final a in articles.take(10)) {
+        if (store.seenHeadlines.contains(a.headline)) continue;
+        final isClub = favs.any((team) =>
+            a.headline.contains(team) ||
+            a.categories.any((c) => arabicTeam(c) == team));
+        final firstCheck = store.seenHeadlines.isEmpty;
+        await store.markHeadlineSeen(a.headline);
+        if (firstCheck) continue;
+        if (store.clubNews && isClub) {
+          await _notify(
+              s.ar ? '📰 خبر عن ناديك المفضل' : '📰 Your club news',
+              a.headline);
+        } else if (store.transfers && a.isTransfer) {
+          await _notify(
+              s.ar ? '🔁 خبر انتقالات' : '🔁 Transfer news', a.headline);
+        }
+      }
+    }
   }
 
   @override
@@ -318,6 +392,18 @@ class _HomeShellState extends State<HomeShell> {
             ),
           ),
           IconButton(
+            tooltip: s.ar ? 'الإعدادات' : 'Settings',
+            icon: const Icon(Icons.settings_outlined),
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute(
+                  builder: (_) => SettingsPage(
+                      s: s,
+                      onToggleLang: widget.onToggleLang,
+                      onToggleTheme: widget.onToggleTheme,
+                      isDark: widget.isDark)),
+            ),
+          ),
+          IconButton(
             tooltip: s.ar ? 'English' : 'العربية',
             onPressed: widget.onToggleLang,
             icon: const Icon(Icons.language),
@@ -342,7 +428,12 @@ class _HomeShellState extends State<HomeShell> {
         ),
         child: KeyedSubtree(key: ValueKey(_index), child: pages[_index]),
       ),
-      bottomNavigationBar: NavigationBar(
+      bottomNavigationBar: ListenableBuilder(
+        listenable: UserStore.instance,
+        builder: (context, _) => NavigationBar(
+        indicatorColor: [kNeon, kElectric, kGold]
+            [UserStore.instance.accentIndex.clamp(0, 2)]
+            .withValues(alpha: .35),
         selectedIndex: _index,
         onDestinationSelected: (i) => setState(() => _index = i),
         destinations: [
@@ -352,6 +443,7 @@ class _HomeShellState extends State<HomeShell> {
           NavigationDestination(icon: const Icon(Icons.emoji_events_outlined), selectedIcon: const Icon(Icons.emoji_events), label: s.tournaments),
           NavigationDestination(icon: const Icon(Icons.star_border), selectedIcon: const Icon(Icons.star), label: s.ar ? 'المفضلة' : 'Favourites'),
         ],
+        ),
       ),
     );
   }
@@ -2030,6 +2122,23 @@ class NotificationsPage extends StatelessWidget {
             padding: const EdgeInsets.all(16),
             children: [
               SectionTitle(s.ar ? 'إعدادات الإشعارات' : 'Notification settings'),
+              Card(
+                color: kNavyCard,
+                child: ListTile(
+                  leading: const Text('👑', style: TextStyle(fontSize: 24)),
+                  title: Text(
+                      s.ar ? '90Live إشعار مباشر · الآن' : '90Live live alert · now',
+                      style: const TextStyle(
+                          color: Colors.white70, fontSize: 12)),
+                  subtitle: Text(
+                      s.ar
+                          ? '1 - 0 تم تسجيل هدف! ⚽\nهدف لصالح الفريق الذي تتابعه.'
+                          : '1 - 0 Goal! ⚽\nA goal for the team you follow.',
+                      style: const TextStyle(color: Colors.white)),
+                  isThreeLine: true,
+                ),
+              ),
+              const SizedBox(height: 8),
               SwitchListTile(
                 title: Text(s.ar ? 'الأهداف ⚽' : 'Goals ⚽'),
                 subtitle: Text(s.ar
@@ -2050,6 +2159,39 @@ class NotificationsPage extends StatelessWidget {
                 value: store.fulltime,
                 activeThumbColor: kNeon,
                 onChanged: (v) => store.setSetting('fulltime', v),
+              ),
+              SwitchListTile(
+                title: Text(s.ar ? 'نهاية الشوط الأول ⏱' : 'Half time ⏱'),
+                value: store.halftime,
+                activeThumbColor: kNeon,
+                onChanged: (v) => store.setSetting('halftime', v),
+              ),
+              SwitchListTile(
+                title: Text(s.ar ? 'بطاقة حمراء 🟥' : 'Red card 🟥'),
+                value: store.redCard,
+                activeThumbColor: kNeon,
+                onChanged: (v) => store.setSetting('redCard', v),
+              ),
+              SwitchListTile(
+                title: Text(s.ar ? 'تشكيلة الفريق 📋' : 'Team lineup 📋'),
+                subtitle: Text(s.ar
+                    ? 'عند صدور تشكيلة فريقك قبل المباراة'
+                    : 'When your team lineup is announced'),
+                value: store.lineup,
+                activeThumbColor: kNeon,
+                onChanged: (v) => store.setSetting('lineup', v),
+              ),
+              SwitchListTile(
+                title: Text(s.ar ? 'أخبار النادي المفضل 📰' : 'Favourite club news 📰'),
+                value: store.clubNews,
+                activeThumbColor: kNeon,
+                onChanged: (v) => store.setSetting('clubNews', v),
+              ),
+              SwitchListTile(
+                title: Text(s.ar ? 'أخبار الانتقالات 🔁' : 'Transfer news 🔁'),
+                value: store.transfers,
+                activeThumbColor: kNeon,
+                onChanged: (v) => store.setSetting('transfers', v),
               ),
               SwitchListTile(
                 title: Text(s.ar ? 'الأخبار العاجلة 📰' : 'Breaking news 📰'),
@@ -2881,6 +3023,117 @@ class FavouritesPage extends StatelessWidget {
               },
             ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+class SettingsPage extends StatelessWidget {
+  final S s;
+  final VoidCallback onToggleLang, onToggleTheme;
+  final bool isDark;
+  const SettingsPage(
+      {super.key,
+      required this.s,
+      required this.onToggleLang,
+      required this.onToggleTheme,
+      required this.isDark});
+  @override
+  Widget build(BuildContext context) {
+    final accents = [
+      (kNeon, s.ar ? 'أخضر نيون' : 'Neon green'),
+      (kElectric, s.ar ? 'أزرق كهربائي' : 'Electric blue'),
+      (kGold, s.ar ? 'ذهبي' : 'Gold'),
+    ];
+    return Scaffold(
+      appBar: AppBar(title: Text(s.ar ? 'الإعدادات' : 'Settings')),
+      body: responsive(
+        context,
+        ListenableBuilder(
+          listenable: UserStore.instance,
+          builder: (context, _) => ListView(
+            padding: const EdgeInsets.all(16),
+            children: [
+              SectionTitle(s.ar ? 'المظهر' : 'Appearance'),
+              SwitchListTile(
+                title: Text(s.ar ? 'الوضع الليلي 🌙' : 'Dark mode 🌙'),
+                value: isDark,
+                activeThumbColor: kNeon,
+                onChanged: (_) => onToggleTheme(),
+              ),
+              ListTile(
+                leading: const Icon(Icons.language, color: kElectric),
+                title: Text(s.ar ? 'اللغة: العربية' : 'Language: English'),
+                trailing: FilledButton(
+                  style: FilledButton.styleFrom(
+                      backgroundColor: kNeon, foregroundColor: kBlack),
+                  onPressed: onToggleLang,
+                  child: Text(s.ar ? 'English' : 'العربية'),
+                ),
+              ),
+              const SizedBox(height: 10),
+              Text(s.ar ? 'لون التمييز' : 'Accent color',
+                  style: const TextStyle(fontWeight: FontWeight.w800)),
+              const SizedBox(height: 10),
+              Wrap(
+                spacing: 10,
+                children: [
+                  for (var i = 0; i < accents.length; i++)
+                    ChoiceChip(
+                      avatar: CircleAvatar(
+                          backgroundColor: accents[i].$1, radius: 9),
+                      label: Text(accents[i].$2),
+                      selected: UserStore.instance.accentIndex == i,
+                      onSelected: (_) => UserStore.instance.setAccent(i),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 22),
+              SectionTitle(s.ar ? 'الحساب والإشعارات' : 'Account & alerts'),
+              Card(
+                child: ListTile(
+                  leading: const Icon(Icons.person_outline, color: kNeon),
+                  title: Text(s.ar ? 'حسابي والمفضلة' : 'Account & favourites'),
+                  trailing: const Icon(Icons.chevron_right, color: kNeon),
+                  onTap: () => Navigator.of(context).push(
+                    MaterialPageRoute(builder: (_) => AccountPage(s: s)),
+                  ),
+                ),
+              ),
+              Card(
+                child: ListTile(
+                  leading:
+                      const Icon(Icons.notifications_outlined, color: kNeon),
+                  title: Text(s.notifications),
+                  subtitle: Text(s.ar
+                      ? 'هدف، بداية، نهاية شوط، بطاقة حمراء، تشكيلة، أخبار'
+                      : 'Goals, kickoff, half time, red cards, lineups, news'),
+                  trailing: const Icon(Icons.chevron_right, color: kNeon),
+                  onTap: () => Navigator.of(context).push(
+                    MaterialPageRoute(
+                        builder: (_) => NotificationsPage(s: s)),
+                  ),
+                ),
+              ),
+              Card(
+                child: ListTile(
+                  leading: const Icon(Icons.admin_panel_settings,
+                      color: kNeon),
+                  title: Text(s.ar ? 'لوحة التحكم' : 'Admin panel'),
+                  trailing: const Icon(Icons.chevron_right, color: kNeon),
+                  onTap: () => Navigator.of(context).push(
+                    MaterialPageRoute(builder: (_) => AdminPage(s: s)),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 22),
+              Center(
+                child: Text('90Live 👑 v1.0.0',
+                    style: TextStyle(color: Theme.of(context).hintColor)),
+              ),
+            ],
+          ),
         ),
       ),
     );
