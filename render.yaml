@@ -1,0 +1,14 @@
+services:
+  - type: web
+    name: 90live
+    runtime: static
+    buildCommand: >-
+      git clone --depth 1 -b stable https://github.com/flutter/flutter.git /tmp/flutter &&
+      /tmp/flutter/bin/flutter config --no-analytics &&
+      /tmp/flutter/bin/flutter pub get &&
+      /tmp/flutter/bin/flutter build web --release
+    staticPublishPath: ./build/web
+    routes:
+      - type: rewrite
+        source: /*
+        destination: /index.html
