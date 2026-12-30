@@ -768,70 +768,79 @@ class PlayerData {
 extension LiveDataClubPlayer on LiveData {
   static Future<ClubData?> fetchClub(String leagueCode, String teamId) async {
     if (leagueCode.isEmpty || teamId.isEmpty) return null;
+    // ملاحظة: نقطة teams/{id} لا ترسل CORS فتُحظر في الويب؛
+    // نأخذ بيانات النادي من roster والترتيب من standings.
     final base =
         'https://site.api.espn.com/apis/site/v2/sports/soccer/$leagueCode/teams/$teamId';
     try {
       final results = await Future.wait([
-        http.get(Uri.parse(base)).timeout(const Duration(seconds: 15)),
         http.get(Uri.parse('$base/roster')).timeout(const Duration(seconds: 15)),
         http
             .get(Uri.parse('$base/schedule'))
             .timeout(const Duration(seconds: 15)),
+        http
+            .get(Uri.parse(
+                'https://site.api.espn.com/apis/v2/sports/soccer/$leagueCode/standings'))
+            .timeout(const Duration(seconds: 15)),
       ]);
       if (results[0].statusCode != 200) return null;
-      final team = (jsonDecode(results[0].body)
-          as Map<String, dynamic>)['team'] as Map<String, dynamic>? ?? const {};
-      final logos = (team['logos'] as List?) ?? const [];
-      final recordItems =
-          ((team['record'] as Map<String, dynamic>?)?['items'] as List?) ??
-              const [];
-      var recordSummary = '';
+      final rosterData = jsonDecode(results[0].body) as Map<String, dynamic>;
+      final team =
+          (rosterData['team'] as Map<String, dynamic>?) ?? const {};
+      final squad = ((rosterData['athletes'] as List?) ?? const [])
+          .cast<Map<String, dynamic>>()
+          .map((a) => ClubPlayer(
+                '${a['id'] ?? ''}',
+                (a['displayName'] as String?) ?? '',
+                '${a['jersey'] ?? ''}',
+                ((a['position'] as Map<String, dynamic>?)?['name']
+                        as String?) ??
+                    '',
+                (a['age'] as int?) ?? 0,
+              ))
+          .where((pl) => pl.name.isNotEmpty)
+          .toList();
+
       final seasonStats = <String, double>{};
-      if (recordItems.isNotEmpty) {
-        final item = recordItems.first as Map<String, dynamic>;
-        recordSummary = (item['summary'] as String?) ?? '';
-        for (final st in ((item['stats'] as List?) ?? const [])
-            .cast<Map<String, dynamic>>()) {
-          seasonStats['${st['name']}'] =
-              (st['value'] as num?)?.toDouble() ?? 0;
-        }
-      }
-      var squad = const <ClubPlayer>[];
-      if (results[1].statusCode == 200) {
-        final d = jsonDecode(results[1].body) as Map<String, dynamic>;
-        squad = ((d['athletes'] as List?) ?? const [])
-            .cast<Map<String, dynamic>>()
-            .map((a) => ClubPlayer(
-                  '${a['id'] ?? ''}',
-                  (a['displayName'] as String?) ?? '',
-                  '${a['jersey'] ?? ''}',
-                  ((a['position'] as Map<String, dynamic>?)?['name']
-                          as String?) ??
-                      '',
-                  (a['age'] as int?) ?? 0,
-                ))
-            .where((pl) => pl.name.isNotEmpty)
-            .toList();
-      }
-      var fixtures = const <MatchItem>[];
       if (results[2].statusCode == 200) {
         final d = jsonDecode(results[2].body) as Map<String, dynamic>;
+        final children = (d['children'] as List?) ?? const [];
+        if (children.isNotEmpty) {
+          final entries = (((children.first as Map<String, dynamic>)['standings']
+                      as Map<String, dynamic>?)?['entries'] as List?) ??
+              const [];
+          final list = entries.cast<Map<String, dynamic>>();
+          for (var i = 0; i < list.length; i++) {
+            final entry = list[i];
+            final et = (entry['team'] as Map<String, dynamic>?) ?? const {};
+            if ('${et['id']}' == teamId) {
+              seasonStats['rank'] = (i + 1).toDouble();
+              for (final st in ((entry['stats'] as List?) ?? const [])
+                  .cast<Map<String, dynamic>>()) {
+                seasonStats['${st['name']}'] =
+                    (st['value'] as num?)?.toDouble() ?? 0;
+              }
+              break;
+            }
+          }
+        }
+      }
+
+      var fixtures = const <MatchItem>[];
+      if (results[1].statusCode == 200) {
+        final d = jsonDecode(results[1].body) as Map<String, dynamic>;
         final league = kLeagues.firstWhere((l) => l.code == leagueCode,
             orElse: () => LeagueInfo(leagueCode, leagueCode, leagueCode, '⚽'));
         fixtures = ((d['events'] as List?) ?? const [])
             .cast<Map<String, dynamic>>()
             .map((e) => LiveData._parseEvent(league, e))
-            .toList()
-          ..sort((a, b) => a.id.compareTo(b.id));
+            .toList();
       }
       return ClubData(
         (team['displayName'] as String?) ?? '',
-        logos.isEmpty
-            ? ''
-            : (((logos.first as Map<String, dynamic>)['href']) as String?) ??
-                '',
+        (team['logo'] as String?) ?? '',
         (team['standingSummary'] as String?) ?? '',
-        recordSummary,
+        (team['recordSummary'] as String?) ?? '',
         seasonStats,
         squad,
         fixtures,
