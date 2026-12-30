@@ -256,8 +256,36 @@ class MatchEventItem {
 }
 
 class RosterPlayer {
-  final String name, jersey, position;
-  const RosterPlayer(this.name, this.jersey, this.position);
+  final String name, jersey, position, image;
+  final Map<String, double> stats;
+  const RosterPlayer(this.name, this.jersey, this.position,
+      {this.image = '', this.stats = const {}});
+
+  /// تقييم تقريبي محسوب من إحصائيات اللاعب في المباراة.
+  double get rating {
+    if (stats.isEmpty) return 0;
+    double v(String k) => stats[k] ?? 0;
+    var r = 6.0 +
+        v('totalGoals') * 1.2 +
+        v('goalAssists') * 0.8 +
+        v('saves') * 0.15 +
+        v('shotsOnTarget') * 0.2 -
+        v('yellowCards') * 0.3 -
+        v('redCards') * 1.0 -
+        v('foulsCommitted') * 0.05;
+    return r.clamp(4.0, 10.0);
+  }
+}
+
+class H2hMatch {
+  final String date, home, away, score;
+  const H2hMatch(this.date, this.home, this.away, this.score);
+}
+
+class StandingRow {
+  final int rank;
+  final String team, points, played;
+  const StandingRow(this.rank, this.team, this.points, this.played);
 }
 
 class RosterTeam {
@@ -271,8 +299,16 @@ class MatchDetailsData {
   final Map<String, String> homeStats, awayStats;
   final List<RosterTeam> rosters;
   final List<String> homeLines, awayLines;
+  final String h2hSummary;
+  final List<H2hMatch> h2h;
+  final List<StandingRow> standings;
+  final List<NewsArticle> relatedNews;
   const MatchDetailsData(this.events, this.homeStats, this.awayStats,
-      this.rosters, this.homeLines, this.awayLines);
+      this.rosters, this.homeLines, this.awayLines,
+      {this.h2hSummary = '',
+      this.h2h = const [],
+      this.standings = const [],
+      this.relatedNews = const []});
   bool get isEmpty => events.isEmpty && rosters.isEmpty && homeStats.isEmpty;
 }
 
@@ -371,15 +407,27 @@ extension LiveDataDetails on LiveData {
       final rosters = ((d['rosters'] as List?) ?? const [])
           .cast<Map<String, dynamic>>()
           .map((r) {
-        RosterPlayer player(Map<String, dynamic> x) => RosterPlayer(
-              ((x['athlete'] as Map<String, dynamic>?)?['displayName']
-                      as String?) ??
-                  '',
-              '${x['jersey'] ?? ''}',
-              ((x['position'] as Map<String, dynamic>?)?['abbreviation']
-                      as String?) ??
-                  '',
-            );
+        RosterPlayer player(Map<String, dynamic> x) {
+          final athlete = x['athlete'] as Map<String, dynamic>?;
+          final jerseys = (athlete?['jerseyImages'] as List?) ?? const [];
+          return RosterPlayer(
+            (athlete?['displayName'] as String?) ?? '',
+            '${x['jersey'] ?? ''}',
+            ((x['position'] as Map<String, dynamic>?)?['abbreviation']
+                    as String?) ??
+                '',
+            image: jerseys.isEmpty
+                ? ''
+                : (((jerseys.first as Map<String, dynamic>)['href'])
+                        as String?) ??
+                    '',
+            stats: {
+              for (final st in ((x['stats'] as List?) ?? const [])
+                  .cast<Map<String, dynamic>>())
+                '${st['name']}': (st['value'] as num?)?.toDouble() ?? 0
+            },
+          );
+        }
         final all = ((r['roster'] as List?) ?? const [])
             .cast<Map<String, dynamic>>();
         return RosterTeam(
@@ -411,8 +459,105 @@ extension LiveDataDetails on LiveData {
         return const [];
       }
 
-      return MatchDetailsData(events, statsOf('home'), statsOf('away'), rosters,
-          linesOf('home'), linesOf('away'));
+      // المواجهات السابقة
+      var h2hSummary = '';
+      final h2h = <H2hMatch>[];
+      final series = (d['seasonseries'] as List?) ?? const [];
+      if (series.isNotEmpty) {
+        final s0 = series.first as Map<String, dynamic>;
+        h2hSummary = (s0['summary'] as String?) ?? '';
+        for (final ev in ((s0['events'] as List?) ?? const [])
+            .cast<Map<String, dynamic>>()) {
+          final comps = ((ev['competitors'] as List?) ?? const [])
+              .cast<Map<String, dynamic>>();
+          String nameOf(String ha) {
+            for (final c in comps) {
+              if (c['homeAway'] == ha) {
+                return ((c['team'] as Map<String, dynamic>?)?['displayName']
+                        as String?) ??
+                    '';
+              }
+            }
+            return '';
+          }
+
+          String scoreOf(String ha) {
+            for (final c in comps) {
+              if (c['homeAway'] == ha) return '${c['score'] ?? ''}';
+            }
+            return '';
+          }
+
+          h2h.add(H2hMatch(
+            ((ev['date'] as String?) ?? '').split('T').first,
+            nameOf('home'),
+            nameOf('away'),
+            '${scoreOf('home')} - ${scoreOf('away')}',
+          ));
+        }
+      }
+
+      // ترتيب الدوري
+      final standings = <StandingRow>[];
+      final groups = (((d['standings'] as Map<String, dynamic>?)?['groups']
+              as List?) ??
+          const []);
+      if (groups.isNotEmpty) {
+        final entries = ((((groups.first as Map<String, dynamic>)['standings']
+                    as Map<String, dynamic>?)?['entries'] as List?) ??
+                const [])
+            .cast<Map<String, dynamic>>();
+        for (var i = 0; i < entries.length; i++) {
+          final e = entries[i];
+          String stat(String n) {
+            for (final st in ((e['stats'] as List?) ?? const [])
+                .cast<Map<String, dynamic>>()) {
+              if (st['name'] == n) return '${st['displayValue'] ?? ''}';
+            }
+            return '';
+          }
+
+          standings.add(StandingRow(
+              i + 1, (e['team'] as String?) ?? '', stat('points'),
+              stat('gamesPlayed')));
+        }
+      }
+
+      // أخبار متعلقة
+      final related = (((d['news'] as Map<String, dynamic>?)?['articles']
+                  as List?) ??
+              const [])
+          .cast<Map<String, dynamic>>()
+          .map((a) {
+        final images = (a['images'] as List?) ?? const [];
+        return NewsArticle(
+          (a['headline'] as String?) ?? '',
+          (a['description'] as String?) ?? '',
+          images.isEmpty
+              ? ''
+              : (((images.first as Map<String, dynamic>)['url']) as String?) ??
+                  '',
+          (((a['links'] as Map<String, dynamic>?)?['web']
+                  as Map<String, dynamic>?)?['href'] as String?) ??
+              '',
+          'أخبار المباراة',
+          'Match news',
+          DateTime.tryParse((a['published'] as String?) ?? ''),
+        );
+      }).where((a) => a.headline.isNotEmpty).toList();
+
+      return MatchDetailsData(
+        events,
+        statsOf('home'),
+        statsOf('away'),
+        rosters,
+        linesOf('home'),
+        linesOf('away'),
+        h2hSummary: h2hSummary,
+        h2h: h2h,
+        standings: standings,
+        relatedNews: related,
+      );
     } catch (_) {
       return null;
     }

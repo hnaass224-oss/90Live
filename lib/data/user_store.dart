@@ -67,3 +67,89 @@ class UserStore extends ChangeNotifier {
 
   bool isFavMatch(String id) => favMatches.contains(id);
 }
+
+class AppNotification {
+  final String title, body;
+  final DateTime time;
+  bool read;
+  AppNotification(this.title, this.body, this.time, {this.read = false});
+  String encode() =>
+      '${time.toIso8601String()}|${read ? 1 : 0}|$title|$body';
+  static AppNotification? decode(String s) {
+    final parts = s.split('|');
+    if (parts.length < 4) return null;
+    return AppNotification(parts[2], parts.sublist(3).join('|'),
+        DateTime.tryParse(parts[0]) ?? DateTime.now(),
+        read: parts[1] == '1');
+  }
+}
+
+/// إشعارات داخل التطبيق (المرحلة 5): أهداف/بداية/نهاية مباريات المفضلة.
+/// إشعارات الدفع الفورية FCM تأتي مع إعداد Firebase.
+class NotificationsStore extends ChangeNotifier {
+  static final NotificationsStore instance = NotificationsStore._();
+  NotificationsStore._();
+
+  bool goals = true, kickoff = true, fulltime = true, news = false;
+  List<AppNotification> items = [];
+  bool loaded = false;
+
+  int get unread => items.where((n) => !n.read).length;
+
+  Future<void> load() async {
+    if (loaded) return;
+    final p = await SharedPreferences.getInstance();
+    goals = p.getBool('nGoals') ?? true;
+    kickoff = p.getBool('nKickoff') ?? true;
+    fulltime = p.getBool('nFulltime') ?? true;
+    news = p.getBool('nNews') ?? false;
+    items = (p.getStringList('notifications') ?? const [])
+        .map(AppNotification.decode)
+        .whereType<AppNotification>()
+        .toList();
+    loaded = true;
+    notifyListeners();
+  }
+
+  Future<void> _save() async {
+    final p = await SharedPreferences.getInstance();
+    await p.setBool('nGoals', goals);
+    await p.setBool('nKickoff', kickoff);
+    await p.setBool('nFulltime', fulltime);
+    await p.setBool('nNews', news);
+    await p.setStringList(
+        'notifications', items.take(50).map((n) => n.encode()).toList());
+    notifyListeners();
+  }
+
+  Future<void> setSetting(String key, bool value) async {
+    switch (key) {
+      case 'goals':
+        goals = value;
+      case 'kickoff':
+        kickoff = value;
+      case 'fulltime':
+        fulltime = value;
+      case 'news':
+        news = value;
+    }
+    await _save();
+  }
+
+  Future<void> add(String title, String body) async {
+    items.insert(0, AppNotification(title, body, DateTime.now()));
+    await _save();
+  }
+
+  Future<void> markAllRead() async {
+    for (final n in items) {
+      n.read = true;
+    }
+    await _save();
+  }
+
+  Future<void> clear() async {
+    items = [];
+    await _save();
+  }
+}
