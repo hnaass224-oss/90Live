@@ -245,3 +245,208 @@ class LiveData {
     }
   }
 }
+
+// ---------- تفاصيل المباراة ----------
+class MatchEventItem {
+  final String clock, type, text, team;
+  final int period;
+  final List<String> participants;
+  const MatchEventItem(
+      this.clock, this.type, this.text, this.team, this.period, this.participants);
+}
+
+class RosterPlayer {
+  final String name, jersey, position;
+  const RosterPlayer(this.name, this.jersey, this.position);
+}
+
+class RosterTeam {
+  final String name, formation;
+  final List<RosterPlayer> starters, bench;
+  const RosterTeam(this.name, this.formation, this.starters, this.bench);
+}
+
+class MatchDetailsData {
+  final List<MatchEventItem> events;
+  final Map<String, String> homeStats, awayStats;
+  final List<RosterTeam> rosters;
+  final List<String> homeLines, awayLines;
+  const MatchDetailsData(this.events, this.homeStats, this.awayStats,
+      this.rosters, this.homeLines, this.awayLines);
+  bool get isEmpty => events.isEmpty && rosters.isEmpty && homeStats.isEmpty;
+}
+
+class NewsArticle {
+  final String headline, description, image, link, leagueAr, leagueEn;
+  final DateTime? published;
+  const NewsArticle(this.headline, this.description, this.image, this.link,
+      this.leagueAr, this.leagueEn, this.published);
+  bool get isTransfer =>
+      headline.toLowerCase().contains('transfer') ||
+      headline.toLowerCase().contains('sign') ||
+      headline.toLowerCase().contains('deal') ||
+      headline.toLowerCase().contains('move');
+}
+
+extension LiveDataDetails on LiveData {
+  static Future<MatchDetailsData?> fetchMatchDetails(
+      String leagueCode, String eventId) async {
+    if (leagueCode.isEmpty || eventId.isEmpty) return null;
+    try {
+      final res = await http
+          .get(Uri.parse(
+              'https://site.api.espn.com/apis/site/v2/sports/soccer/$leagueCode/summary?event=$eventId'))
+          .timeout(const Duration(seconds: 15));
+      if (res.statusCode != 200) return null;
+      final d = jsonDecode(res.body) as Map<String, dynamic>;
+
+      final events = ((d['keyEvents'] as List?) ?? const [])
+          .cast<Map<String, dynamic>>()
+          .map((e) => MatchEventItem(
+                ((e['clock'] as Map<String, dynamic>?)?['displayValue']
+                        as String?) ??
+                    '',
+                ((e['type'] as Map<String, dynamic>?)?['text'] as String?) ??
+                    '',
+                (e['text'] as String?) ?? '',
+                ((e['team'] as Map<String, dynamic>?)?['displayName']
+                        as String?) ??
+                    '',
+                ((e['period'] as Map<String, dynamic>?)?['number'] as int?) ??
+                    0,
+                ((e['participants'] as List?) ?? const [])
+                    .cast<Map<String, dynamic>>()
+                    .map((p) =>
+                        ((p['athlete'] as Map<String, dynamic>?)?['displayName']
+                                as String?) ??
+                            '')
+                    .where((n) => n.isNotEmpty)
+                    .toList(),
+              ))
+          .toList();
+
+      Map<String, String> statsOf(String homeAway) {
+        final teams = (((d['boxscore'] as Map<String, dynamic>?)?['teams']
+                as List?) ??
+            const [])
+            .cast<Map<String, dynamic>>();
+        for (final t in teams) {
+          if (t['homeAway'] == homeAway) {
+            return {
+              for (final s in ((t['statistics'] as List?) ?? const [])
+                  .cast<Map<String, dynamic>>())
+                '${s['name']}': '${s['displayValue'] ?? ''}'
+            };
+          }
+        }
+        return const {};
+      }
+
+      final rosters = ((d['rosters'] as List?) ?? const [])
+          .cast<Map<String, dynamic>>()
+          .map((r) {
+        RosterPlayer player(Map<String, dynamic> x) => RosterPlayer(
+              ((x['athlete'] as Map<String, dynamic>?)?['displayName']
+                      as String?) ??
+                  '',
+              '${x['jersey'] ?? ''}',
+              ((x['position'] as Map<String, dynamic>?)?['abbreviation']
+                      as String?) ??
+                  '',
+            );
+        final all = ((r['roster'] as List?) ?? const [])
+            .cast<Map<String, dynamic>>();
+        return RosterTeam(
+          ((r['team'] as Map<String, dynamic>?)?['displayName'] as String?) ??
+              '',
+          (r['formation'] as String?) ?? '',
+          all.where((x) => x['starter'] == true).map(player).toList(),
+          all.where((x) => x['starter'] != true).map(player).toList(),
+        );
+      }).toList();
+
+      List<String> linesOf(String homeAway) {
+        final comps = (((d['header'] as Map<String, dynamic>?)?['competitions']
+                as List?) ??
+            const []);
+        if (comps.isEmpty) return const [];
+        final competitors =
+            (((comps.first as Map<String, dynamic>)['competitors'] as List?) ??
+                    const [])
+                .cast<Map<String, dynamic>>();
+        for (final c in competitors) {
+          if (c['homeAway'] == homeAway) {
+            return ((c['linescores'] as List?) ?? const [])
+                .cast<Map<String, dynamic>>()
+                .map((l) => '${l['displayValue'] ?? ''}')
+                .toList();
+          }
+        }
+        return const [];
+      }
+
+      return MatchDetailsData(events, statsOf('home'), statsOf('away'), rosters,
+          linesOf('home'), linesOf('away'));
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static Future<List<NewsArticle>>? _newsCache;
+  static DateTime? _newsAt;
+
+  static Future<List<NewsArticle>> fetchNews({bool force = false}) {
+    final fresh = _newsAt != null &&
+        DateTime.now().difference(_newsAt!) < const Duration(minutes: 5);
+    if (!force && fresh && _newsCache != null) return _newsCache!;
+    _newsAt = DateTime.now();
+    return _newsCache = _fetchNewsAll();
+  }
+
+  static Future<List<NewsArticle>> _fetchNewsAll() async {
+    const sources = [
+      LeagueInfo('eng.1', 'الدوري الإنجليزي', 'Premier League', '🦁'),
+      LeagueInfo('esp.1', 'الدوري الإسباني', 'LaLiga', '🇪🇸'),
+      LeagueInfo('uefa.champions', 'دوري أبطال أوروبا', 'Champions League', '⭐'),
+    ];
+    final results = await Future.wait(sources.map((l) async {
+      try {
+        final res = await http
+            .get(Uri.parse(
+                'https://site.api.espn.com/apis/site/v2/sports/soccer/${l.code}/news?limit=12'))
+            .timeout(const Duration(seconds: 15));
+        if (res.statusCode != 200) return const <NewsArticle>[];
+        final d = jsonDecode(res.body) as Map<String, dynamic>;
+        return ((d['articles'] as List?) ?? const [])
+            .cast<Map<String, dynamic>>()
+            .map((a) {
+          final images = (a['images'] as List?) ?? const [];
+          return NewsArticle(
+            (a['headline'] as String?) ?? '',
+            (a['description'] as String?) ?? '',
+            images.isEmpty
+                ? ''
+                : (((images.first as Map<String, dynamic>)['url']) as String?) ??
+                    '',
+            (((a['links'] as Map<String, dynamic>?)?['web']
+                    as Map<String, dynamic>?)?['href'] as String?) ??
+                '',
+            l.ar,
+            l.en,
+            DateTime.tryParse((a['published'] as String?) ?? ''),
+          );
+        }).where((a) => a.headline.isNotEmpty).toList();
+      } catch (_) {
+        return const <NewsArticle>[];
+      }
+    }));
+    final seen = <String>{};
+    final all = results
+        .expand((e) => e)
+        .where((a) => seen.add(a.headline))
+        .toList()
+      ..sort((a, b) => (b.published ?? DateTime(2000))
+          .compareTo(a.published ?? DateTime(2000)));
+    return all;
+  }
+}

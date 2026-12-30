@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import 'package:url_launcher/url_launcher.dart';
+
 import 'data/live_data.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 
@@ -489,11 +491,21 @@ class _HomePageState extends State<HomePage> {
                               color: Colors.white, fontWeight: FontWeight.w900)),
                       const SizedBox(width: 10),
                       Expanded(
-                        child: Text(
-                          s.ar ? kNews.first.titleAr : kNews.first.titleEn,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(color: Colors.white),
+                        child: FutureBuilder<List<NewsArticle>>(
+                          future: LiveDataDetails.fetchNews(),
+                          builder: (context, ns) {
+                            final headline = (ns.data?.isNotEmpty ?? false)
+                                ? ns.data!.first.headline
+                                : (s.ar
+                                    ? kNews.first.titleAr
+                                    : kNews.first.titleEn);
+                            return Text(
+                              headline,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(color: Colors.white),
+                            );
+                          },
                         ),
                       ),
                     ],
@@ -630,10 +642,30 @@ class _HomePageState extends State<HomePage> {
                 ),
                 // آخر الأخبار مع الصور
                 SectionTitle(s.latestNews),
-                for (final n in kNews.take(3)) ...[
-                  NewsCard(s: s, n: n),
-                  const SizedBox(height: 12),
-                ],
+                FutureBuilder<List<NewsArticle>>(
+                  future: LiveDataDetails.fetchNews(),
+                  builder: (context, ns) {
+                    final articles = ns.data ?? const <NewsArticle>[];
+                    if (articles.isEmpty) {
+                      return Column(
+                        children: [
+                          for (final n in kNews.take(3)) ...[
+                            NewsCard(s: s, n: n),
+                            const SizedBox(height: 12),
+                          ],
+                        ],
+                      );
+                    }
+                    return Column(
+                      children: [
+                        for (final a in articles.take(3)) ...[
+                          RealNewsCard(s: s, a: a),
+                          const SizedBox(height: 12),
+                        ],
+                      ],
+                    );
+                  },
+                ),
                 // فيديوهات وأهداف مختارة
                 SectionTitle(s.selectedVideos),
                 SizedBox(
@@ -899,6 +931,129 @@ class NewsCard extends StatelessWidget {
   }
 }
 
+String timeAgo(S s, DateTime? dt) {
+  if (dt == null) return '';
+  final diff = DateTime.now().difference(dt.toLocal());
+  if (diff.inMinutes < 60) {
+    return s.ar ? 'قبل ${diff.inMinutes} دقيقة' : '${diff.inMinutes}m ago';
+  }
+  if (diff.inHours < 24) {
+    return s.ar ? 'قبل ${diff.inHours} ساعة' : '${diff.inHours}h ago';
+  }
+  return s.ar ? 'قبل ${diff.inDays} يوم' : '${diff.inDays}d ago';
+}
+
+class RealNewsCard extends StatelessWidget {
+  final S s;
+  final NewsArticle a;
+  const RealNewsCard({super.key, required this.s, required this.a});
+  @override
+  Widget build(BuildContext context) {
+    return Card(
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: () => Navigator.of(context).push(
+          MaterialPageRoute(builder: (_) => NewsDetailPage(s: s, a: a)),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (a.image.isNotEmpty) NetImage(a.image, height: 180),
+            Padding(
+              padding: const EdgeInsets.all(14),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 8, vertical: 2),
+                        decoration: BoxDecoration(
+                          color: kElectric.withValues(alpha: .18),
+                          borderRadius: BorderRadius.circular(999),
+                        ),
+                        child: Text(s.ar ? a.leagueAr : a.leagueEn,
+                            style: const TextStyle(
+                                color: kElectric,
+                                fontSize: 11,
+                                fontWeight: FontWeight.w800)),
+                      ),
+                      const SizedBox(width: 8),
+                      Text(timeAgo(s, a.published),
+                          style:
+                              TextStyle(color: Theme.of(context).hintColor)),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  Text(a.headline,
+                      style: const TextStyle(
+                          fontSize: 17, fontWeight: FontWeight.w800)),
+                  if (a.description.isNotEmpty) ...[
+                    const SizedBox(height: 6),
+                    Text(a.description,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(color: Theme.of(context).hintColor)),
+                  ],
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class NewsDetailPage extends StatelessWidget {
+  final S s;
+  final NewsArticle a;
+  const NewsDetailPage({super.key, required this.s, required this.a});
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: Text(s.news)),
+      body: responsive(
+        context,
+        ListView(
+          padding: const EdgeInsets.all(16),
+          children: [
+            if (a.image.isNotEmpty)
+              ClipRRect(
+                borderRadius: BorderRadius.circular(18),
+                child: NetImage(a.image, height: 240),
+              ),
+            const SizedBox(height: 16),
+            Text(a.headline,
+                style:
+                    const TextStyle(fontSize: 22, fontWeight: FontWeight.w900)),
+            const SizedBox(height: 8),
+            Text(
+                '${s.ar ? a.leagueAr : a.leagueEn} • ${timeAgo(s, a.published)}',
+                style: const TextStyle(color: kElectric)),
+            const SizedBox(height: 14),
+            if (a.description.isNotEmpty)
+              Text(a.description,
+                  style: const TextStyle(fontSize: 16, height: 1.6)),
+            const SizedBox(height: 22),
+            if (a.link.isNotEmpty)
+              FilledButton.icon(
+                style: FilledButton.styleFrom(
+                    backgroundColor: kNeon, foregroundColor: kBlack),
+                onPressed: () => launchUrl(Uri.parse(a.link),
+                    mode: LaunchMode.externalApplication),
+                icon: const Icon(Icons.open_in_new),
+                label: Text(s.ar ? 'قراءة الخبر كاملاً من المصدر' : 'Read full story at source',
+                    style: const TextStyle(fontWeight: FontWeight.w800)),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 class NewsPage extends StatefulWidget {
   final S s;
   const NewsPage({super.key, required this.s});
@@ -908,33 +1063,65 @@ class NewsPage extends StatefulWidget {
 
 class _NewsPageState extends State<NewsPage> {
   int _cat = 0;
+  late Future<List<NewsArticle>> _future = LiveDataDetails.fetchNews();
+
   @override
   Widget build(BuildContext context) {
     final s = widget.s;
     final cats = [s.allNews, s.football, s.transfers];
     return responsive(
       context,
-      ListView(
-        padding: const EdgeInsets.all(16),
-        children: [
-          SectionTitle(s.news),
-          Wrap(
-            spacing: 8,
-            children: [
-              for (var i = 0; i < cats.length; i++)
-                ChoiceChip(
-                  label: Text(cats[i]),
-                  selected: _cat == i,
-                  onSelected: (_) => setState(() => _cat = i),
+      RefreshIndicator(
+        color: kNeon,
+        onRefresh: () async =>
+            setState(() => _future = LiveDataDetails.fetchNews(force: true)),
+        child: FutureBuilder<List<NewsArticle>>(
+          future: _future,
+          builder: (context, snap) {
+            final all = snap.data ?? const <NewsArticle>[];
+            final shown = _cat == 2
+                ? all.where((a) => a.isTransfer).toList()
+                : all;
+            return ListView(
+              padding: const EdgeInsets.all(16),
+              children: [
+                SectionTitle(s.latestNews),
+                Wrap(
+                  spacing: 8,
+                  children: [
+                    for (var i = 0; i < cats.length; i++)
+                      ChoiceChip(
+                        label: Text(cats[i]),
+                        selected: _cat == i,
+                        onSelected: (_) => setState(() => _cat = i),
+                      ),
+                  ],
                 ),
-            ],
-          ),
-          const SizedBox(height: 14),
-          for (final n in kNews) ...[
-            NewsCard(s: s, n: n),
-            const SizedBox(height: 12),
-          ],
-        ],
+                const SizedBox(height: 14),
+                if (snap.connectionState == ConnectionState.waiting)
+                  const Padding(
+                    padding: EdgeInsets.all(30),
+                    child:
+                        Center(child: CircularProgressIndicator(color: kNeon)),
+                  )
+                else if (shown.isNotEmpty)
+                  for (final a in shown) ...[
+                    RealNewsCard(s: s, a: a),
+                    const SizedBox(height: 12),
+                  ]
+                else ...[
+                  for (final n in kNews) ...[
+                    NewsCard(s: s, n: n),
+                    const SizedBox(height: 12),
+                  ],
+                  Text(s.demoNote,
+                      textAlign: TextAlign.center,
+                      style: TextStyle(color: Theme.of(context).hintColor)),
+                ],
+              ],
+            );
+          },
+        ),
       ),
     );
   }
@@ -1150,17 +1337,88 @@ class VideosPage extends StatelessWidget {
   }
 }
 
-class MatchDetailsPage extends StatelessWidget {
+class MatchDetailsPage extends StatefulWidget {
   final S s;
   final MatchItem match;
   const MatchDetailsPage({super.key, required this.s, required this.match});
   @override
+  State<MatchDetailsPage> createState() => _MatchDetailsPageState();
+}
+
+class _MatchDetailsPageState extends State<MatchDetailsPage> {
+  Future<MatchDetailsData?>? _future;
+  Timer? _timer;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+    if (widget.match.isLive) {
+      _timer = Timer.periodic(const Duration(seconds: 30), (_) {
+        if (mounted) setState(_load);
+      });
+    }
+  }
+
+  void _load() {
+    _future = widget.match.isReal
+        ? LiveDataDetails.fetchMatchDetails(
+            widget.match.leagueCode, widget.match.id)
+        : Future.value(null);
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  String _icon(String type) {
+    final t = type.toLowerCase();
+    if (t.contains('goal')) return '⚽';
+    if (t.contains('yellow')) return '🟨';
+    if (t.contains('red')) return '🟥';
+    if (t.contains('substitution')) return '🔁';
+    if (t.contains('delay')) return '⏸';
+    if (t.contains('halftime')) return '⏱';
+    if (t.contains('kickoff') || t.contains('start')) return '🏁';
+    if (t.contains('end')) return '🏁';
+    if (t.contains('penalty')) return '🎯';
+    if (t.contains('var')) return '📺';
+    return '•';
+  }
+
+  String _typeAr(String type) {
+    final t = type.toLowerCase();
+    if (!widget.s.ar) return type;
+    if (t.contains('goal')) return 'هدف';
+    if (t.contains('yellow')) return 'بطاقة صفراء';
+    if (t.contains('red')) return 'بطاقة حمراء';
+    if (t.contains('substitution')) return 'تبديل';
+    if (t.contains('kickoff')) return 'بداية المباراة';
+    if (t.contains('halftime')) return 'نهاية الشوط الأول';
+    if (t.contains('start 2nd')) return 'بداية الشوط الثاني';
+    if (t.contains('end')) return 'نهاية المباراة';
+    if (t.contains('delay')) return 'توقف';
+    return type;
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final m = match;
+    final s = widget.s;
+    final m = widget.match;
     return DefaultTabController(
       length: 3,
       child: Scaffold(
-        appBar: AppBar(title: Text(s.matchDetails)),
+        appBar: AppBar(
+          title: Text(s.matchDetails),
+          actions: [
+            IconButton(
+              icon: const Icon(Icons.refresh),
+              onPressed: () => setState(_load),
+            ),
+          ],
+        ),
         body: responsive(
           context,
           Column(
@@ -1174,7 +1432,10 @@ class MatchDetailsPage extends StatelessWidget {
                         gradient: LinearGradient(
                           begin: Alignment.topCenter,
                           end: Alignment.bottomCenter,
-                          colors: [kBlack.withValues(alpha: .35), kBlack.withValues(alpha: .92)],
+                          colors: [
+                            kBlack.withValues(alpha: .35),
+                            kBlack.withValues(alpha: .92)
+                          ],
                         ),
                       ),
                     ),
@@ -1186,30 +1447,76 @@ class MatchDetailsPage extends StatelessWidget {
                     child: Column(
                       children: [
                         Text(s.ar ? m.leagueAr : m.leagueEn,
-                            style: const TextStyle(color: kElectric, fontWeight: FontWeight.w800)),
+                            style: const TextStyle(
+                                color: kElectric, fontWeight: FontWeight.w800)),
                         const SizedBox(height: 8),
                         Row(
                           children: [
                             Expanded(
-                              child: Text(s.ar ? m.homeAr : m.homeEn,
-                                  textAlign: TextAlign.center,
-                                  style: const TextStyle(
-                                      color: Colors.white, fontSize: 18, fontWeight: FontWeight.w800)),
+                              child: Column(
+                                children: [
+                                  if (m.homeLogo.isNotEmpty)
+                                    Image.network(m.homeLogo,
+                                        width: 52,
+                                        height: 52,
+                                        errorBuilder: (_, _, _) =>
+                                            const SizedBox(height: 52)),
+                                  Text(s.ar ? m.homeAr : m.homeEn,
+                                      textAlign: TextAlign.center,
+                                      style: const TextStyle(
+                                          color: Colors.white,
+                                          fontSize: 17,
+                                          fontWeight: FontWeight.w800)),
+                                ],
+                              ),
                             ),
-                            Text('${m.hs} - ${m.as_}',
+                            Text(m.isUpcoming ? 'VS' : '${m.hs} - ${m.as_}',
                                 style: const TextStyle(
-                                    color: kNeon, fontSize: 38, fontWeight: FontWeight.w900)),
+                                    color: kNeon,
+                                    fontSize: 38,
+                                    fontWeight: FontWeight.w900)),
                             Expanded(
-                              child: Text(s.ar ? m.awayAr : m.awayEn,
-                                  textAlign: TextAlign.center,
-                                  style: const TextStyle(
-                                      color: Colors.white, fontSize: 18, fontWeight: FontWeight.w800)),
+                              child: Column(
+                                children: [
+                                  if (m.awayLogo.isNotEmpty)
+                                    Image.network(m.awayLogo,
+                                        width: 52,
+                                        height: 52,
+                                        errorBuilder: (_, _, _) =>
+                                            const SizedBox(height: 52)),
+                                  Text(s.ar ? m.awayAr : m.awayEn,
+                                      textAlign: TextAlign.center,
+                                      style: const TextStyle(
+                                          color: Colors.white,
+                                          fontSize: 17,
+                                          fontWeight: FontWeight.w800)),
+                                ],
+                              ),
                             ),
                           ],
                         ),
+                        const SizedBox(height: 6),
                         if (m.isLive)
-                          Text('${m.minute}:17 • ${s.live}',
-                              style: const TextStyle(color: Colors.redAccent, fontWeight: FontWeight.w900)),
+                          Text("🔴 ${s.live} • ${m.minute}'",
+                              style: const TextStyle(
+                                  color: Colors.redAccent,
+                                  fontWeight: FontWeight.w900))
+                        else if (m.isFinished)
+                          Text(s.finished,
+                              style: const TextStyle(
+                                  color: Colors.white70,
+                                  fontWeight: FontWeight.w800))
+                        else if (m.isUpcoming)
+                          Text(m.kickoff,
+                              style: const TextStyle(
+                                  color: kGold, fontWeight: FontWeight.w900)),
+                        if (m.scorers.isNotEmpty && !m.isUpcoming)
+                          Padding(
+                            padding: const EdgeInsets.only(top: 4),
+                            child: Text(m.scorers,
+                                textAlign: TextAlign.center,
+                                style: const TextStyle(color: Colors.white70)),
+                          ),
                       ],
                     ),
                   ),
@@ -1225,72 +1532,23 @@ class MatchDetailsPage extends StatelessWidget {
                 ],
               ),
               Expanded(
-                child: TabBarView(
-                  children: [
-                    ListView(
-                      padding: const EdgeInsets.all(16),
+                child: FutureBuilder<MatchDetailsData?>(
+                  future: _future,
+                  builder: (context, snap) {
+                    if (snap.connectionState == ConnectionState.waiting) {
+                      return const Center(
+                          child: CircularProgressIndicator(color: kNeon));
+                    }
+                    final d = snap.data;
+                    if (d == null || d.isEmpty) return _demoTabs(context);
+                    return TabBarView(
                       children: [
-                        _event(context, "76'", '⚽', s.ar ? 'هدف لريال مدريد (فينيسيوس جونيور)' : 'Goal for Real Madrid (Vinicius Jr)'),
-                        _event(context, "68'", '🟨', s.ar ? 'بطاقة صفراء (رودري)' : 'Yellow card (Rodri)'),
-                        _event(context, "52'", '⚽', s.ar ? 'هدف لمانشستر سيتي (هالاند)' : 'Goal for Man City (Haaland)'),
+                        _eventsTab(context, d),
+                        _statsTab(context, d),
+                        _lineupTab(context, d),
                       ],
-                    ),
-                    ListView(
-                      padding: const EdgeInsets.all(16),
-                      children: [
-                        Text(s.possession,
-                            style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 16)),
-                        const SizedBox(height: 10),
-                        Row(
-                          children: [
-                            const Text('58%', style: TextStyle(color: kNeon, fontWeight: FontWeight.w900)),
-                            const SizedBox(width: 10),
-                            Expanded(
-                              child: ClipRRect(
-                                borderRadius: BorderRadius.circular(999),
-                                child: TweenAnimationBuilder<double>(
-                                  tween: Tween(begin: 0, end: .58),
-                                  duration: const Duration(milliseconds: 900),
-                                  curve: Curves.easeOutCubic,
-                                  builder: (_, v, _) => LinearProgressIndicator(
-                                    value: v,
-                                    minHeight: 12,
-                                    backgroundColor: kElectric.withValues(alpha: .35),
-                                    valueColor: const AlwaysStoppedAnimation(kNeon),
-                                  ),
-                                ),
-                              ),
-                            ),
-                            const SizedBox(width: 10),
-                            const Text('42%', style: TextStyle(color: kElectric, fontWeight: FontWeight.w900)),
-                          ],
-                        ),
-                        const SizedBox(height: 22),
-                        _stat(context, s.ar ? 'التسديدات' : 'Shots', '14', '11'),
-                        _stat(context, s.ar ? 'على المرمى' : 'On target', '6', '4'),
-                        _stat(context, s.ar ? 'الركنيات' : 'Corners', '7', '5'),
-                        _stat(context, s.ar ? 'الأخطاء' : 'Fouls', '9', '12'),
-                      ],
-                    ),
-                    ListView(
-                      padding: const EdgeInsets.all(16),
-                      children: [
-                        for (final p in const [
-                          'كورتوا', 'كارفاخال', 'روديغر', 'ميليتاو', 'ميندي',
-                          'فالفيردي', 'تشواميني', 'بيلينغهام', 'رودريغو', 'مبابي', 'فينيسيوس',
-                        ])
-                          Card(
-                            child: ListTile(
-                              leading: const CircleAvatar(
-                                backgroundColor: kNavyCard,
-                                child: Icon(Icons.person, color: kNeon),
-                              ),
-                              title: Text(p, style: const TextStyle(fontWeight: FontWeight.w700)),
-                            ),
-                          ),
-                      ],
-                    ),
-                  ],
+                    );
+                  },
                 ),
               ),
             ],
@@ -1300,25 +1558,260 @@ class MatchDetailsPage extends StatelessWidget {
     );
   }
 
-  Widget _event(BuildContext context, String min, String icon, String text) {
-    return Card(
-      child: ListTile(
-        leading: Text(min,
-            style: const TextStyle(color: kNeon, fontWeight: FontWeight.w900, fontSize: 16)),
-        title: Text('$icon  $text'),
-      ),
+  Widget _eventsTab(BuildContext context, MatchDetailsData d) {
+    final s = widget.s;
+    if (d.events.isEmpty) {
+      return Center(
+          child: Text(s.ar ? 'لا أحداث بعد' : 'No events yet'));
+    }
+    return ListView(
+      padding: const EdgeInsets.all(16),
+      children: [
+        for (final e in d.events)
+          Card(
+            child: ListTile(
+              leading: SizedBox(
+                width: 52,
+                child: Text(e.clock,
+                    style: const TextStyle(
+                        color: kNeon,
+                        fontWeight: FontWeight.w900,
+                        fontSize: 15)),
+              ),
+              title: Text('${_icon(e.type)} ${_typeAr(e.type)}'
+                  '${e.participants.isNotEmpty ? ' — ${e.participants.join(' ⬅ ')}' : ''}',
+                  style: const TextStyle(fontWeight: FontWeight.w700)),
+              subtitle: e.text.isNotEmpty
+                  ? Text(e.text)
+                  : (e.team.isNotEmpty ? Text(e.team) : null),
+            ),
+          ),
+      ],
     );
   }
 
-  Widget _stat(BuildContext context, String label, String a, String b) {
+  Widget _statRow(BuildContext context, String label, String a, String b) {
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 8),
       child: Row(
         children: [
-          SizedBox(width: 40, child: Text(a, textAlign: TextAlign.center, style: const TextStyle(fontWeight: FontWeight.w900, color: kNeon))),
+          SizedBox(
+              width: 52,
+              child: Text(a,
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(
+                      fontWeight: FontWeight.w900, color: kNeon))),
           Expanded(child: Text(label, textAlign: TextAlign.center)),
-          SizedBox(width: 40, child: Text(b, textAlign: TextAlign.center, style: const TextStyle(fontWeight: FontWeight.w900, color: kElectric))),
+          SizedBox(
+              width: 52,
+              child: Text(b,
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(
+                      fontWeight: FontWeight.w900, color: kElectric))),
         ],
+      ),
+    );
+  }
+
+  Widget _statsTab(BuildContext context, MatchDetailsData d) {
+    final s = widget.s;
+    final h = d.homeStats;
+    final a = d.awayStats;
+    String v(Map<String, String> m, String k) => m[k] ?? '-';
+    final possH = double.tryParse(v(h, 'possessionPct')) ?? 50;
+    int count(int period, bool Function(String) test) => d.events
+        .where((e) => e.period == period && test(e.type.toLowerCase()))
+        .length;
+    bool goal(String t) => t.contains('goal');
+    bool card(String t) => t.contains('card');
+    bool sub(String t) => t.contains('substitution');
+    String halfGoals(List<String> lines, int i) =>
+        i < lines.length ? lines[i] : '-';
+    return ListView(
+      padding: const EdgeInsets.all(16),
+      children: [
+        Text(s.possession,
+            style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 16)),
+        const SizedBox(height: 10),
+        Row(
+          children: [
+            Text('${possH.toStringAsFixed(0)}%',
+                style: const TextStyle(
+                    color: kNeon, fontWeight: FontWeight.w900)),
+            const SizedBox(width: 10),
+            Expanded(
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(999),
+                child: TweenAnimationBuilder<double>(
+                  tween: Tween(begin: 0, end: possH / 100),
+                  duration: const Duration(milliseconds: 900),
+                  curve: Curves.easeOutCubic,
+                  builder: (_, val, _) => LinearProgressIndicator(
+                    value: val,
+                    minHeight: 12,
+                    backgroundColor: kElectric.withValues(alpha: .35),
+                    valueColor: const AlwaysStoppedAnimation(kNeon),
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(width: 10),
+            Text('${(100 - possH).toStringAsFixed(0)}%',
+                style: const TextStyle(
+                    color: kElectric, fontWeight: FontWeight.w900)),
+          ],
+        ),
+        const SizedBox(height: 18),
+        _statRow(context, s.ar ? 'التسديدات' : 'Shots', v(h, 'totalShots'),
+            v(a, 'totalShots')),
+        _statRow(context, s.ar ? 'التسديدات على المرمى' : 'Shots on target',
+            v(h, 'shotsOnTarget'), v(a, 'shotsOnTarget')),
+        _statRow(context, s.ar ? 'الركنيات' : 'Corners', v(h, 'wonCorners'),
+            v(a, 'wonCorners')),
+        _statRow(context, s.ar ? 'الأخطاء' : 'Fouls', v(h, 'foulsCommitted'),
+            v(a, 'foulsCommitted')),
+        _statRow(context, s.ar ? 'التسلل' : 'Offsides', v(h, 'offsides'),
+            v(a, 'offsides')),
+        _statRow(context, s.ar ? 'تصديات الحارس' : 'Saves', v(h, 'saves'),
+            v(a, 'saves')),
+        _statRow(context, s.ar ? 'البطاقات الصفراء' : 'Yellow cards',
+            v(h, 'yellowCards'), v(a, 'yellowCards')),
+        _statRow(context, s.ar ? 'البطاقات الحمراء' : 'Red cards',
+            v(h, 'redCards'), v(a, 'redCards')),
+        _statRow(context, s.ar ? 'التمريرات الدقيقة' : 'Accurate passes',
+            v(h, 'accuratePasses'), v(a, 'accuratePasses')),
+        const Divider(height: 36),
+        Text(s.ar ? 'إحصائيات الشوط الأول والثاني' : 'Half-by-half',
+            style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 16)),
+        const SizedBox(height: 8),
+        _statRow(
+            context,
+            s.ar ? 'أهداف الشوط الأول' : '1st half goals',
+            halfGoals(d.homeLines, 0),
+            halfGoals(d.awayLines, 0)),
+        _statRow(
+            context,
+            s.ar ? 'أهداف الشوط الثاني' : '2nd half goals',
+            halfGoals(d.homeLines, 1),
+            halfGoals(d.awayLines, 1)),
+        _statRow(context, s.ar ? 'أحداث الشوط الأول (أهداف/بطاقات/تبديلات)' : '1st half events',
+            '${count(1, goal)}/${count(1, card)}/${count(1, sub)}',
+            '${count(2, goal)}/${count(2, card)}/${count(2, sub)}'),
+        Padding(
+          padding: const EdgeInsets.only(top: 6),
+          child: Text(
+              s.ar
+                  ? 'الصف الأخير: الشوط الأول مقابل الشوط الثاني.'
+                  : 'Last row: first half vs second half.',
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                  color: Theme.of(context).hintColor, fontSize: 12)),
+        ),
+      ],
+    );
+  }
+
+  Widget _lineupTab(BuildContext context, MatchDetailsData d) {
+    final s = widget.s;
+    if (d.rosters.isEmpty) {
+      return Center(
+          child: Text(s.ar
+              ? 'التشكيلة غير متاحة بعد'
+              : 'Lineup not available yet'));
+    }
+    return ListView(
+      padding: const EdgeInsets.all(16),
+      children: [
+        for (final team in d.rosters) ...[
+          SectionTitle(
+              '${team.name}${team.formation.isNotEmpty ? ' • ${team.formation}' : ''}'),
+          Text(s.ar ? 'التشكيلة الأساسية' : 'Starting XI',
+              style:
+                  const TextStyle(color: kNeon, fontWeight: FontWeight.w900)),
+          const SizedBox(height: 8),
+          for (final pl in team.starters) _playerTile(pl),
+          const SizedBox(height: 14),
+          Text(s.ar ? 'الاحتياطية' : 'Bench',
+              style: const TextStyle(
+                  color: kElectric, fontWeight: FontWeight.w900)),
+          const SizedBox(height: 8),
+          for (final pl in team.bench) _playerTile(pl),
+          const SizedBox(height: 18),
+        ],
+      ],
+    );
+  }
+
+  Widget _playerTile(RosterPlayer pl) => Card(
+        child: ListTile(
+          dense: true,
+          leading: CircleAvatar(
+            radius: 17,
+            backgroundColor: kNavyCard,
+            foregroundColor: kNeon,
+            child: Text(pl.jersey, style: const TextStyle(fontSize: 12)),
+          ),
+          title: Text(pl.name,
+              style: const TextStyle(fontWeight: FontWeight.w700)),
+          trailing: Text(pl.position,
+              style: const TextStyle(color: kElectric)),
+        ),
+      );
+
+  Widget _demoTabs(BuildContext context) {
+    final s = widget.s;
+    return TabBarView(
+      children: [
+        ListView(
+          padding: const EdgeInsets.all(16),
+          children: [
+            _demoEvent("76'", '⚽',
+                s.ar ? 'هدف لريال مدريد (فينيسيوس جونيور)' : 'Goal for Real Madrid'),
+            _demoEvent("68'", '🟨',
+                s.ar ? 'بطاقة صفراء (رودري)' : 'Yellow card (Rodri)'),
+            _demoEvent("52'", '⚽',
+                s.ar ? 'هدف لمانشستر سيتي (هالاند)' : 'Goal for Man City'),
+          ],
+        ),
+        ListView(
+          padding: const EdgeInsets.all(16),
+          children: [
+            _statRow(context, s.possession, '58%', '42%'),
+            _statRow(context, s.ar ? 'التسديدات على المرمى' : 'On target', '6', '4'),
+            _statRow(context, s.ar ? 'الركنيات' : 'Corners', '7', '5'),
+            _statRow(context, s.ar ? 'الأخطاء' : 'Fouls', '9', '12'),
+          ],
+        ),
+        ListView(
+          padding: const EdgeInsets.all(16),
+          children: [
+            for (final p in const [
+              'كورتوا', 'كارفاخال', 'روديغر', 'ميليتاو', 'ميندي',
+              'فالفيردي', 'تشواميني', 'بيلينغهام', 'رودريغو', 'مبابي', 'فينيسيوس',
+            ])
+              Card(
+                child: ListTile(
+                  leading: const CircleAvatar(
+                    backgroundColor: kNavyCard,
+                    child: Icon(Icons.person, color: kNeon),
+                  ),
+                  title: Text(p,
+                      style: const TextStyle(fontWeight: FontWeight.w700)),
+                ),
+              ),
+          ],
+        ),
+      ],
+    );
+  }
+
+  Widget _demoEvent(String min, String icon, String text) {
+    return Card(
+      child: ListTile(
+        leading: Text(min,
+            style: const TextStyle(
+                color: kNeon, fontWeight: FontWeight.w900, fontSize: 16)),
+        title: Text('$icon  $text'),
       ),
     );
   }
