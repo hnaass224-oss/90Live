@@ -753,7 +753,8 @@ class PlayerData {
       this.position, this.jersey, this.height, this.stats, this.career);
 
   double get rating {
-    double v(String k) => double.tryParse(stats[k] ?? '') ?? 0;
+    double v(String k) =>
+        double.tryParse((stats[k] ?? '').split(' ').first) ?? 0;
     final apps = v('starts-subIns');
     if (apps == 0) return 0;
     var r = 6.2 +
