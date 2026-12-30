@@ -153,3 +153,40 @@ class NotificationsStore extends ChangeNotifier {
     await _save();
   }
 }
+
+/// أخبار يضيفها المشرف محلياً من لوحة التحكم.
+class AdminStore extends ChangeNotifier {
+  static final AdminStore instance = AdminStore._();
+  AdminStore._();
+  List<(String, String)> customNews = []; // (title, body)
+  bool loaded = false;
+
+  Future<void> load() async {
+    if (loaded) return;
+    final p = await SharedPreferences.getInstance();
+    customNews = (p.getStringList('customNews') ?? const [])
+        .map((e) {
+          final i = e.indexOf('|');
+          return i < 0 ? (e, '') : (e.substring(0, i), e.substring(i + 1));
+        })
+        .toList();
+    loaded = true;
+    notifyListeners();
+  }
+
+  Future<void> addNews(String title, String body) async {
+    customNews.insert(0, (title.trim(), body.trim()));
+    final p = await SharedPreferences.getInstance();
+    await p.setStringList(
+        'customNews', customNews.map((e) => '${e.$1}|${e.$2}').toList());
+    notifyListeners();
+  }
+
+  Future<void> removeNews(int index) async {
+    customNews.removeAt(index);
+    final p = await SharedPreferences.getInstance();
+    await p.setStringList(
+        'customNews', customNews.map((e) => '${e.$1}|${e.$2}').toList());
+    notifyListeners();
+  }
+}

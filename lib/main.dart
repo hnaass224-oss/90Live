@@ -13,6 +13,7 @@ void main() {
   WidgetsFlutterBinding.ensureInitialized();
   UserStore.instance.load();
   NotificationsStore.instance.load();
+  AdminStore.instance.load();
   runApp(const NinetyLiveApp());
 }
 
@@ -289,7 +290,9 @@ class _HomeShellState extends State<HomeShell> {
         actions: [
           IconButton(
             tooltip: s.search,
-            onPressed: () {},
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute(builder: (_) => SearchPage(s: s)),
+            ),
             icon: const Icon(Icons.search),
           ),
           ListenableBuilder(
@@ -816,7 +819,7 @@ class MiniStandings extends StatefulWidget {
 
 class _MiniStandingsState extends State<MiniStandings> {
   String _code = 'eng.1';
-  late Future<List<(String, String, int, String)>> _future =
+  late Future<List<(String, String, int, String, String)>> _future =
       LiveData.fetchStandings(_code);
 
   @override
@@ -843,7 +846,7 @@ class _MiniStandingsState extends State<MiniStandings> {
           ),
         ),
         const SizedBox(height: 10),
-        FutureBuilder<List<(String, String, int, String)>>(
+        FutureBuilder<List<(String, String, int, String, String)>>(
           future: _future,
           builder: (context, snap) {
             if (snap.connectionState == ConnectionState.waiting) {
@@ -1232,6 +1235,24 @@ class _NewsPageState extends State<NewsPage> {
                   ),
                 ),
                 const SizedBox(height: 14),
+                ListenableBuilder(
+                  listenable: AdminStore.instance,
+                  builder: (context, _) => Column(
+                    children: [
+                      for (final n in AdminStore.instance.customNews)
+                        Card(
+                          child: ListTile(
+                            leading: const Text('👑',
+                                style: TextStyle(fontSize: 22)),
+                            title: Text(n.$1,
+                                style: const TextStyle(
+                                    fontWeight: FontWeight.w800)),
+                            subtitle: Text(n.$2),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
                 if (snap.connectionState == ConnectionState.waiting)
                   const Padding(
                     padding: EdgeInsets.all(30),
@@ -1404,13 +1425,13 @@ class TournamentPage extends StatelessWidget {
   }
 
   Widget _standingsTab(BuildContext context, {required bool teamsOnly}) {
-    return FutureBuilder<List<(String, String, int, String)>>(
+    return FutureBuilder<List<(String, String, int, String, String)>>(
       future: LiveData.fetchStandings(league.code),
       builder: (context, snap) {
         if (snap.connectionState == ConnectionState.waiting) {
           return const Center(child: CircularProgressIndicator(color: kNeon));
         }
-        final rows = snap.data ?? const <(String, String, int, String)>[];
+        final rows = snap.data ?? const <(String, String, int, String, String)>[];
         if (rows.isEmpty) {
           return _empty(context, 'الترتيب غير متاح حالياً لهذه البطولة.',
               'Standings are not available for this tournament right now.');
@@ -1452,8 +1473,19 @@ class TournamentPage extends StatelessWidget {
                       ),
                     ],
                   ),
-                  trailing: teamsOnly
+                  onTap: rows[i].$5.isEmpty
                       ? null
+                      : () => Navigator.of(context).push(
+                            MaterialPageRoute(
+                                builder: (_) => ClubPage(
+                                    s: s,
+                                    leagueCode: league.code,
+                                    teamId: rows[i].$5,
+                                    teamName:
+                                        s.ar ? rows[i].$1 : rows[i].$2)),
+                          ),
+                  trailing: teamsOnly
+                      ? const Icon(Icons.chevron_right, color: kNeon)
                       : Text('${rows[i].$3}',
                           style: const TextStyle(
                               fontSize: 17,
@@ -1494,6 +1526,16 @@ class TournamentPage extends StatelessWidget {
                   title: Text(items[i].name,
                       style: const TextStyle(fontWeight: FontWeight.w800)),
                   subtitle: Text(items[i].detail),
+                  onTap: items[i].id.isEmpty
+                      ? null
+                      : () => Navigator.of(context).push(
+                            MaterialPageRoute(
+                                builder: (_) => PlayerPage(
+                                    s: s,
+                                    leagueCode: league.code,
+                                    athleteId: items[i].id,
+                                    playerName: items[i].name)),
+                          ),
                   trailing: Text(
                       '${goals ? '⚽' : '🎯'} ${items[i].value}',
                       style: const TextStyle(
@@ -1546,17 +1588,17 @@ class StandingsPage extends StatelessWidget {
       appBar: AppBar(title: Text(s.standings)),
       body: responsive(
         context,
-        FutureBuilder<List<(String, String, int, String)>>(
+        FutureBuilder<List<(String, String, int, String, String)>>(
           future: LiveData.fetchStandings(leagueCode),
           builder: (context, snap) {
             if (snap.connectionState == ConnectionState.waiting) {
               return const Center(
                   child: CircularProgressIndicator(color: kNeon));
             }
-            final real = snap.data ?? const <(String, String, int, String)>[];
+            final real = snap.data ?? const <(String, String, int, String, String)>[];
             final rows = real.isNotEmpty
                 ? real
-                : kStandings.map((e) => (e.$1, e.$2, e.$3, '')).toList();
+                : kStandings.map((e) => (e.$1, e.$2, e.$3, '', '')).toList();
             return ListView(
               padding: const EdgeInsets.all(16),
               children: [
@@ -1806,6 +1848,22 @@ class _AccountPageState extends State<AccountPage> {
                 ],
               ),
               const SizedBox(height: 22),
+              Card(
+                child: ListTile(
+                  leading: const Icon(Icons.admin_panel_settings,
+                      color: kNeon),
+                  title: Text(s.ar ? 'لوحة التحكم' : 'Admin panel',
+                      style: const TextStyle(fontWeight: FontWeight.w800)),
+                  subtitle: Text(s.ar
+                      ? 'إضافة أخبار، إرسال إشعارات، إحصائيات'
+                      : 'Add news, send notifications, stats'),
+                  trailing: const Icon(Icons.chevron_right, color: kNeon),
+                  onTap: () => Navigator.of(context).push(
+                    MaterialPageRoute(builder: (_) => AdminPage(s: s)),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 22),
               SectionTitle(s.ar ? 'مبارياتي المفضلة' : 'My favourite matches'),
               if (store.favMatches.isEmpty)
                 Text(s.ar
@@ -1932,6 +1990,662 @@ class NotificationsPage extends StatelessWidget {
                   ),
             ],
           ),
+        ),
+      ),
+    );
+  }
+}
+
+class ClubPage extends StatelessWidget {
+  final S s;
+  final String leagueCode, teamId, teamName;
+  const ClubPage(
+      {super.key,
+      required this.s,
+      required this.leagueCode,
+      required this.teamId,
+      required this.teamName});
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: Text(teamName)),
+      body: responsive(
+        context,
+        FutureBuilder<ClubData?>(
+          future: LiveDataClubPlayer.fetchClub(leagueCode, teamId),
+          builder: (context, snap) {
+            if (snap.connectionState == ConnectionState.waiting) {
+              return const Center(
+                  child: CircularProgressIndicator(color: kNeon));
+            }
+            final c = snap.data;
+            if (c == null) {
+              return Center(
+                  child: Text(s.ar
+                      ? 'بيانات النادي غير متاحة حالياً'
+                      : 'Club data unavailable right now'));
+            }
+            final upcoming =
+                c.fixtures.where((m) => !m.isFinished).toList();
+            final past = c.fixtures.where((m) => m.isFinished).toList();
+            String stat(String k) =>
+                (c.seasonStats[k] ?? 0).toInt().toString();
+            return DefaultTabController(
+              length: 4,
+              child: Column(
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.all(18),
+                    child: Column(
+                      children: [
+                        if (c.logo.isNotEmpty)
+                          Image.network(c.logo,
+                              width: 96,
+                              height: 96,
+                              errorBuilder: (_, _, _) =>
+                                  const SizedBox(height: 96)),
+                        const SizedBox(height: 10),
+                        Text(s.ar ? arabicTeam(c.name) : c.name,
+                            style: const TextStyle(
+                                fontSize: 24, fontWeight: FontWeight.w900)),
+                        if (c.standingSummary.isNotEmpty)
+                          Text(c.standingSummary,
+                              style: const TextStyle(color: kElectric)),
+                        if (c.recordSummary.isNotEmpty)
+                          Text(
+                              '${s.ar ? 'سجل الموسم (فوز-تعادل-خسارة)' : 'Season record (W-D-L)'}: ${c.recordSummary}',
+                              style: const TextStyle(color: kNeon)),
+                      ],
+                    ),
+                  ),
+                  TabBar(
+                    isScrollable: true,
+                    indicatorColor: kNeon,
+                    labelColor: kNeon,
+                    tabs: [
+                      Tab(text: s.lineup),
+                      Tab(text: s.matches),
+                      Tab(text: s.ar ? 'آخر الأخبار' : 'Latest news'),
+                      Tab(text: s.ar ? 'إحصائيات الموسم' : 'Season stats'),
+                    ],
+                  ),
+                  Expanded(
+                    child: TabBarView(
+                      children: [
+                        ListView(
+                          padding: const EdgeInsets.all(16),
+                          children: [
+                            for (final pl in c.squad)
+                              Card(
+                                child: ListTile(
+                                  dense: true,
+                                  leading: CircleAvatar(
+                                    backgroundColor: kNavyCard,
+                                    foregroundColor: kNeon,
+                                    child: Text(pl.jersey,
+                                        style: const TextStyle(fontSize: 12)),
+                                  ),
+                                  title: Text(pl.name,
+                                      style: const TextStyle(
+                                          fontWeight: FontWeight.w700)),
+                                  subtitle: Text(
+                                      '${pl.position}${pl.age > 0 ? ' • ${pl.age} ${s.ar ? 'سنة' : 'yrs'}' : ''}'),
+                                  trailing: const Icon(Icons.chevron_right,
+                                      color: kNeon),
+                                  onTap: () =>
+                                      Navigator.of(context).push(
+                                    MaterialPageRoute(
+                                        builder: (_) => PlayerPage(
+                                            s: s,
+                                            leagueCode: leagueCode,
+                                            athleteId: pl.id,
+                                            playerName: pl.name)),
+                                  ),
+                                ),
+                              ),
+                          ],
+                        ),
+                        ListView(
+                          padding: const EdgeInsets.all(16),
+                          children: [
+                            if (upcoming.isNotEmpty) ...[
+                              SectionTitle(
+                                  s.ar ? 'المباريات القادمة' : 'Upcoming'),
+                              for (final m in upcoming) ...[
+                                MatchCard(s: s, m: m),
+                                const SizedBox(height: 10),
+                              ],
+                            ],
+                            if (past.isNotEmpty) ...[
+                              SectionTitle(
+                                  s.ar ? 'المباريات السابقة' : 'Previous'),
+                              for (final m in past.reversed) ...[
+                                MatchCard(s: s, m: m),
+                                const SizedBox(height: 10),
+                              ],
+                            ],
+                            if (c.fixtures.isEmpty)
+                              Text(s.ar
+                                  ? 'لا مباريات متاحة'
+                                  : 'No fixtures available'),
+                          ],
+                        ),
+                        _clubNews(context, c),
+                        ListView(
+                          padding: const EdgeInsets.all(16),
+                          children: [
+                            _seasonRow(s.ar ? 'الترتيب' : 'Rank', stat('rank')),
+                            _seasonRow(
+                                s.ar ? 'لعب' : 'Played', stat('gamesPlayed')),
+                            _seasonRow(s.ar ? 'فاز' : 'Wins', stat('wins')),
+                            _seasonRow(
+                                s.ar ? 'تعادل' : 'Draws', stat('ties')),
+                            _seasonRow(
+                                s.ar ? 'خسر' : 'Losses', stat('losses')),
+                            _seasonRow(s.points, stat('points')),
+                            _seasonRow(s.ar ? 'أهداف له' : 'Goals for',
+                                stat('pointsFor')),
+                            _seasonRow(s.ar ? 'أهداف عليه' : 'Goals against',
+                                stat('pointsAgainst')),
+                            _seasonRow(
+                                s.ar ? 'فارق الأهداف' : 'Goal difference',
+                                stat('pointDifferential')),
+                            const SizedBox(height: 12),
+                            Text(
+                                s.ar
+                                    ? 'اسم المدرب غير متاح بموثوقية من مصدر البيانات الحالي.'
+                                    : 'Coach name is not reliably available from the current data source.',
+                                style: TextStyle(
+                                    color: Theme.of(context).hintColor)),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            );
+          },
+        ),
+      ),
+    );
+  }
+
+  Widget _seasonRow(String label, String value) => Card(
+        child: ListTile(
+          title: Text(label),
+          trailing: Text(value,
+              style: const TextStyle(
+                  fontSize: 17, fontWeight: FontWeight.w900, color: kNeon)),
+        ),
+      );
+
+  Widget _clubNews(BuildContext context, ClubData c) {
+    final league = kLeagues.firstWhere((l) => l.code == leagueCode,
+        orElse: () => LeagueInfo(leagueCode, leagueCode, leagueCode, '⚽'));
+    return FutureBuilder<List<NewsArticle>>(
+      future: LiveDataTournament.fetchLeagueNews(league),
+      builder: (context, snap) {
+        if (snap.connectionState == ConnectionState.waiting) {
+          return const Center(child: CircularProgressIndicator(color: kNeon));
+        }
+        final all = snap.data ?? const <NewsArticle>[];
+        final mine = all
+            .where((a) =>
+                a.headline.contains(c.name) ||
+                a.description.contains(c.name) ||
+                a.categories.any((x) => x.contains(c.name)))
+            .toList();
+        final shown = mine.isNotEmpty ? mine : all;
+        if (shown.isEmpty) {
+          return Center(
+              child: Text(s.ar ? 'لا أخبار متاحة' : 'No news available'));
+        }
+        return ListView(
+          padding: const EdgeInsets.all(16),
+          children: [
+            for (final a in shown) ...[
+              RealNewsCard(s: s, a: a),
+              const SizedBox(height: 12),
+            ],
+          ],
+        );
+      },
+    );
+  }
+}
+
+class PlayerPage extends StatelessWidget {
+  final S s;
+  final String leagueCode, athleteId, playerName;
+  const PlayerPage(
+      {super.key,
+      required this.s,
+      required this.leagueCode,
+      required this.athleteId,
+      required this.playerName});
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: Text(playerName)),
+      body: responsive(
+        context,
+        FutureBuilder<PlayerData?>(
+          future: LiveDataClubPlayer.fetchPlayer(leagueCode, athleteId),
+          builder: (context, snap) {
+            if (snap.connectionState == ConnectionState.waiting) {
+              return const Center(
+                  child: CircularProgressIndicator(color: kNeon));
+            }
+            final pl = snap.data;
+            if (pl == null) {
+              return Center(
+                  child: Text(s.ar
+                      ? 'بيانات اللاعب غير متاحة حالياً'
+                      : 'Player data unavailable right now'));
+            }
+            String v(String k) => pl.stats[k] ?? '-';
+            return ListView(
+              padding: const EdgeInsets.all(16),
+              children: [
+                Center(
+                  child: Column(
+                    children: [
+                      CircleAvatar(
+                        radius: 46,
+                        backgroundColor: kNavyCard,
+                        foregroundColor: kNeon,
+                        child: Text(pl.jersey,
+                            style: const TextStyle(
+                                fontSize: 30, fontWeight: FontWeight.w900)),
+                      ),
+                      const SizedBox(height: 12),
+                      Text(pl.name,
+                          style: const TextStyle(
+                              fontSize: 24, fontWeight: FontWeight.w900)),
+                      const SizedBox(height: 6),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          if (pl.flag.isNotEmpty) ...[
+                            Image.network(pl.flag,
+                                width: 26,
+                                height: 18,
+                                errorBuilder: (_, _, _) =>
+                                    const SizedBox(width: 26)),
+                            const SizedBox(width: 8),
+                          ],
+                          Text(
+                              '${pl.citizenship} • ${pl.age} ${s.ar ? 'سنة' : 'yrs'}',
+                              style: const TextStyle(color: kElectric)),
+                        ],
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                          '${s.ar ? arabicTeam(pl.club) : pl.club} • ${pl.position}${pl.height.isNotEmpty ? ' • ${pl.height}' : ''}',
+                          style: const TextStyle(color: kNeon)),
+                      if (pl.rating > 0) ...[
+                        const SizedBox(height: 10),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 14, vertical: 6),
+                          decoration: BoxDecoration(
+                            color: kNeon.withValues(alpha: .18),
+                            borderRadius: BorderRadius.circular(999),
+                          ),
+                          child: Text(
+                              '⭐ ${s.ar ? 'تقييم الأداء' : 'Performance rating'}: ${pl.rating.toStringAsFixed(1)}',
+                              style:
+                                  const TextStyle(fontWeight: FontWeight.w900)),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 22),
+                SectionTitle(s.ar ? 'إحصائيات الموسم' : 'Season stats'),
+                _row(s.ar ? 'الأهداف ⚽' : 'Goals ⚽', v('totalGoals')),
+                _row(s.ar ? 'التمريرات الحاسمة 🎯' : 'Assists 🎯',
+                    v('goalAssists')),
+                _row(s.ar ? 'المشاركات (أساسي)' : 'Appearances (starts)',
+                    v('starts-subIns')),
+                _row(s.ar ? 'التسديدات' : 'Shots', v('totalShots')),
+                _row(s.ar ? 'التسديدات على المرمى' : 'Shots on target',
+                    v('shotsOnTarget')),
+                _row(s.ar ? 'البطاقات الصفراء' : 'Yellow cards',
+                    v('yellowCards')),
+                _row(s.ar ? 'البطاقات الحمراء' : 'Red cards', v('redCards')),
+                const SizedBox(height: 8),
+                Text(
+                    s.ar
+                        ? 'الدقائق وصورة الوجه غير متاحة من مصدر البيانات الحالي؛ التقييم محسوب من إحصائيات الموسم.'
+                        : 'Minutes and face photo are not available from the current data source; rating is computed from season stats.',
+                    style: TextStyle(color: Theme.of(context).hintColor)),
+                const SizedBox(height: 22),
+                SectionTitle(s.ar ? 'المسيرة الرياضية' : 'Career'),
+                if (pl.career.isEmpty)
+                  Text(s.ar ? 'غير متاحة' : 'Unavailable')
+                else
+                  for (final c in pl.career)
+                    Card(
+                      child: ListTile(
+                        leading: c.$2.isNotEmpty
+                            ? Image.network(c.$2,
+                                width: 38,
+                                height: 38,
+                                errorBuilder: (_, _, _) =>
+                                    const SizedBox(width: 38))
+                            : const Icon(Icons.shield_outlined, color: kNeon),
+                        title: Text(s.ar ? arabicTeam(c.$1) : c.$1,
+                            style:
+                                const TextStyle(fontWeight: FontWeight.w800)),
+                        subtitle: Text(c.$3),
+                      ),
+                    ),
+              ],
+            );
+          },
+        ),
+      ),
+    );
+  }
+
+  Widget _row(String label, String value) => Card(
+        child: ListTile(
+          title: Text(label),
+          trailing: Text(value,
+              style: const TextStyle(
+                  fontSize: 17, fontWeight: FontWeight.w900, color: kNeon)),
+        ),
+      );
+}
+
+class AdminPage extends StatefulWidget {
+  final S s;
+  const AdminPage({super.key, required this.s});
+  @override
+  State<AdminPage> createState() => _AdminPageState();
+}
+
+class _AdminPageState extends State<AdminPage> {
+  final _title = TextEditingController();
+  final _body = TextEditingController();
+  final _notif = TextEditingController();
+
+  @override
+  void initState() {
+    super.initState();
+    AdminStore.instance.load();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = widget.s;
+    return Scaffold(
+      appBar: AppBar(title: Text(s.ar ? 'لوحة التحكم' : 'Admin panel')),
+      body: responsive(
+        context,
+        ListenableBuilder(
+          listenable: AdminStore.instance,
+          builder: (context, _) => ListView(
+            padding: const EdgeInsets.all(16),
+            children: [
+              SectionTitle(s.ar ? 'إحصائيات التطبيق' : 'App stats'),
+              FutureBuilder<List<MatchItem>>(
+                future: LiveData.fetchMatches(),
+                builder: (context, snap) {
+                  final matches = snap.data ?? const <MatchItem>[];
+                  return Wrap(
+                    spacing: 10,
+                    runSpacing: 10,
+                    children: [
+                      _statChip(
+                          s.ar ? 'مباريات اليوم والغد' : 'Matches',
+                          '${matches.length}'),
+                      _statChip(s.ar ? 'مباشرة الآن' : 'Live now',
+                          '${matches.where((m) => m.isLive).length}'),
+                      _statChip(s.ar ? 'بطولات' : 'Tournaments',
+                          '${kLeagues.length}'),
+                      _statChip(s.ar ? 'أخبار مضافة' : 'Custom news',
+                          '${AdminStore.instance.customNews.length}'),
+                      _statChip(
+                          s.ar ? 'فرق مفضلة' : 'Favourite teams',
+                          '${UserStore.instance.favTeams.length}'),
+                    ],
+                  );
+                },
+              ),
+              const SizedBox(height: 22),
+              SectionTitle(s.ar ? 'إضافة خبر' : 'Add news'),
+              TextField(
+                controller: _title,
+                decoration: InputDecoration(
+                    labelText: s.ar ? 'عنوان الخبر' : 'Headline',
+                    border: const OutlineInputBorder()),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: _body,
+                maxLines: 3,
+                decoration: InputDecoration(
+                    labelText: s.ar ? 'نص الخبر' : 'Story text',
+                    border: const OutlineInputBorder()),
+              ),
+              const SizedBox(height: 10),
+              FilledButton(
+                style: FilledButton.styleFrom(
+                    backgroundColor: kNeon, foregroundColor: kBlack),
+                onPressed: () {
+                  if (_title.text.trim().isEmpty) return;
+                  AdminStore.instance.addNews(_title.text, _body.text);
+                  _title.clear();
+                  _body.clear();
+                },
+                child: Text(s.ar ? 'نشر الخبر' : 'Publish',
+                    style: const TextStyle(fontWeight: FontWeight.w900)),
+              ),
+              const SizedBox(height: 14),
+              for (var i = 0;
+                  i < AdminStore.instance.customNews.length;
+                  i++)
+                Card(
+                  child: ListTile(
+                    title: Text(AdminStore.instance.customNews[i].$1,
+                        style: const TextStyle(fontWeight: FontWeight.w800)),
+                    subtitle: Text(AdminStore.instance.customNews[i].$2),
+                    trailing: IconButton(
+                      icon: const Icon(Icons.delete_outline),
+                      onPressed: () => AdminStore.instance.removeNews(i),
+                    ),
+                  ),
+                ),
+              const SizedBox(height: 22),
+              SectionTitle(s.ar ? 'إرسال إشعار' : 'Send notification'),
+              TextField(
+                controller: _notif,
+                decoration: InputDecoration(
+                    labelText: s.ar ? 'نص الإشعار' : 'Notification text',
+                    border: const OutlineInputBorder()),
+              ),
+              const SizedBox(height: 10),
+              FilledButton(
+                style: FilledButton.styleFrom(
+                    backgroundColor: kElectric, foregroundColor: kBlack),
+                onPressed: () {
+                  if (_notif.text.trim().isEmpty) return;
+                  NotificationsStore.instance
+                      .add('90Live 👑', _notif.text.trim());
+                  _notif.clear();
+                  ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                      content: Text(s.ar
+                          ? 'تم إرسال الإشعار داخل التطبيق'
+                          : 'Notification sent in-app')));
+                },
+                child: Text(s.ar ? 'إرسال' : 'Send',
+                    style: const TextStyle(fontWeight: FontWeight.w900)),
+              ),
+              const SizedBox(height: 12),
+              Text(
+                  s.ar
+                      ? 'لوحة تحكم محلية على هذا الجهاز؛ إدارة المستخدمين والمزامنة تأتي مع Firebase.'
+                      : 'Local admin panel on this device; user management and sync come with Firebase.',
+                  style: TextStyle(color: Theme.of(context).hintColor)),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _statChip(String label, String value) => Container(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+        decoration: BoxDecoration(
+          color: kNavyCard,
+          borderRadius: BorderRadius.circular(16),
+        ),
+        child: Column(
+          children: [
+            Text(value,
+                style: const TextStyle(
+                    fontSize: 22,
+                    fontWeight: FontWeight.w900,
+                    color: kNeon)),
+            Text(label, style: const TextStyle(color: Colors.white70)),
+          ],
+        ),
+      );
+}
+
+class SearchPage extends StatefulWidget {
+  final S s;
+  const SearchPage({super.key, required this.s});
+  @override
+  State<SearchPage> createState() => _SearchPageState();
+}
+
+class _SearchPageState extends State<SearchPage> {
+  String _q = '';
+
+  @override
+  Widget build(BuildContext context) {
+    final s = widget.s;
+    final q = _q.trim().toLowerCase();
+    final leagues = q.isEmpty
+        ? const <LeagueInfo>[]
+        : kLeagues
+            .where((l) =>
+                l.ar.contains(_q.trim()) ||
+                l.en.toLowerCase().contains(q))
+            .toList();
+    final teams = q.isEmpty
+        ? const <MapEntry<String, String>>[]
+        : kArabicTeams.entries
+            .where((e) =>
+                e.value.contains(_q.trim()) ||
+                e.key.toLowerCase().contains(q))
+            .toList();
+    return Scaffold(
+      appBar: AppBar(title: Text(s.search)),
+      body: responsive(
+        context,
+        ListView(
+          padding: const EdgeInsets.all(16),
+          children: [
+            TextField(
+              autofocus: true,
+              onChanged: (v) => setState(() => _q = v),
+              decoration: InputDecoration(
+                hintText: s.ar
+                    ? 'ابحث عن فريق أو بطولة أو مباراة أو خبر...'
+                    : 'Search team, tournament, match or news...',
+                prefixIcon: const Icon(Icons.search, color: kNeon),
+                border: const OutlineInputBorder(),
+              ),
+            ),
+            const SizedBox(height: 16),
+            if (leagues.isNotEmpty) ...[
+              SectionTitle(s.tournaments),
+              for (final l in leagues)
+                Card(
+                  child: ListTile(
+                    leading:
+                        Text(l.emoji, style: const TextStyle(fontSize: 24)),
+                    title: Text(s.ar ? l.ar : l.en,
+                        style: const TextStyle(fontWeight: FontWeight.w800)),
+                    onTap: () => Navigator.of(context).push(
+                      MaterialPageRoute(
+                          builder: (_) => TournamentPage(s: s, league: l)),
+                    ),
+                  ),
+                ),
+              const SizedBox(height: 14),
+            ],
+            if (teams.isNotEmpty) ...[
+              SectionTitle(s.ar ? 'الفرق' : 'Teams'),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  for (final e in teams)
+                    Chip(label: Text(s.ar ? e.value : e.key)),
+                ],
+              ),
+              const SizedBox(height: 14),
+            ],
+            if (q.isNotEmpty) ...[
+              SectionTitle(s.matches),
+              FutureBuilder<List<MatchItem>>(
+                future: LiveData.fetchMatches(),
+                builder: (context, snap) {
+                  final matches = (snap.data ?? const <MatchItem>[])
+                      .where((m) =>
+                          m.homeAr.contains(_q.trim()) ||
+                          m.awayAr.contains(_q.trim()) ||
+                          m.homeEn.toLowerCase().contains(q) ||
+                          m.awayEn.toLowerCase().contains(q))
+                      .toList();
+                  if (matches.isEmpty) {
+                    return Text(s.ar
+                        ? 'لا مباريات مطابقة اليوم أو غداً.'
+                        : 'No matching matches today or tomorrow.');
+                  }
+                  return Column(
+                    children: [
+                      for (final m in matches) ...[
+                        MatchCard(s: s, m: m),
+                        const SizedBox(height: 10),
+                      ],
+                    ],
+                  );
+                },
+              ),
+              const SizedBox(height: 14),
+              SectionTitle(s.news),
+              FutureBuilder<List<NewsArticle>>(
+                future: LiveDataDetails.fetchNews(),
+                builder: (context, snap) {
+                  final articles = (snap.data ?? const <NewsArticle>[])
+                      .where((a) => a.headline.toLowerCase().contains(q))
+                      .take(5)
+                      .toList();
+                  if (articles.isEmpty) {
+                    return Text(
+                        s.ar ? 'لا أخبار مطابقة.' : 'No matching news.');
+                  }
+                  return Column(
+                    children: [
+                      for (final a in articles) ...[
+                        RealNewsCard(s: s, a: a),
+                        const SizedBox(height: 12),
+                      ],
+                    ],
+                  );
+                },
+              ),
+            ],
+          ],
         ),
       ),
     );
@@ -2361,6 +3075,16 @@ class _MatchDetailsPageState extends State<MatchDetailsPage> {
   Widget _playerTile(RosterPlayer pl) => Card(
         child: ListTile(
           dense: true,
+          onTap: pl.id.isEmpty || widget.match.leagueCode.isEmpty
+              ? null
+              : () => Navigator.of(context).push(
+                    MaterialPageRoute(
+                        builder: (_) => PlayerPage(
+                            s: widget.s,
+                            leagueCode: widget.match.leagueCode,
+                            athleteId: pl.id,
+                            playerName: pl.name)),
+                  ),
           leading: pl.image.isNotEmpty
               ? ClipOval(
                   child: Image.network(pl.image,
