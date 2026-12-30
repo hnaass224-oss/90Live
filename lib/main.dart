@@ -2,6 +2,9 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import 'dart:convert';
+
+import 'package:image_picker/image_picker.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -186,6 +189,19 @@ class _NinetyLiveAppState extends State<NinetyLiveApp> {
       theme: _theme(Brightness.light),
       darkTheme: _theme(Brightness.dark),
       themeMode: _mode,
+      builder: (context, child) => ListenableBuilder(
+        listenable: UserStore.instance,
+        builder: (context, _) {
+          final mq = MediaQuery.of(context);
+          return MediaQuery(
+            data: mq.copyWith(
+              textScaler: TextScaler.linear(
+                  UserStore.instance.tvMode ? 1.35 : 1.0),
+            ),
+            child: child ?? const SizedBox.shrink(),
+          );
+        },
+      ),
       home: HomeShell(
         s: s,
         onToggleLang: () => setState(() => _ar = !_ar),
@@ -487,7 +503,8 @@ class NetImage extends StatelessWidget {
 
 Widget responsive(BuildContext context, Widget child) {
   return LayoutBuilder(builder: (context, c) {
-    final maxW = c.maxWidth > 900 ? 900.0 : c.maxWidth;
+    final limit = UserStore.instance.tvMode ? 1400.0 : 900.0;
+    final maxW = c.maxWidth > limit ? limit : c.maxWidth;
     return Center(child: SizedBox(width: maxW, child: child));
   });
 }
@@ -687,6 +704,9 @@ class _HomePageState extends State<HomePage> {
             final loading = snap.connectionState == ConnectionState.waiting;
             final matches = real.isNotEmpty ? real : kMatches;
             final live = matches.where((m) => m.isLive).toList();
+            final pinned = matches
+                .where((m) => AdminStore.instance.pinnedMatches.contains(m.id))
+                .toList();
             final featured = matches
                 .where((m) => m.leagueCode != 'tur.1' && m.leagueCode != 'ksa.1')
                 .take(6)
@@ -845,8 +865,42 @@ class _HomePageState extends State<HomePage> {
                   ),
                 ),
                 // المباريات الأكثر مشاهدة
+                ListenableBuilder(
+                  listenable: AdminStore.instance,
+                  builder: (context, _) {
+                    final store = AdminStore.instance;
+                    if (!store.adsEnabled || store.ads.isEmpty) {
+                      return const SizedBox.shrink();
+                    }
+                    final ad = store.ads.first;
+                    return Padding(
+                      padding: const EdgeInsets.only(top: 16),
+                      child: Card(
+                        color: kGold.withValues(alpha: .16),
+                        child: ListTile(
+                          leading: const Icon(Icons.campaign, color: kGold),
+                          title: Text(ad.$1,
+                              style:
+                                  const TextStyle(fontWeight: FontWeight.w800)),
+                          subtitle: Text(s.ar ? 'إعلان' : 'Ad'),
+                          onTap: ad.$2.isEmpty
+                              ? null
+                              : () => launchUrl(Uri.parse(ad.$2),
+                                  mode: LaunchMode.externalApplication),
+                        ),
+                      ),
+                    );
+                  },
+                ),
                 const SizedBox(height: 16),
                 FanPollCard(s: s, matches: matches),
+                if (pinned.isNotEmpty) ...[
+                  SectionTitle(s.ar ? '📌 مباريات مثبتة' : '📌 Pinned matches'),
+                  for (final m in pinned) ...[
+                    MatchCard(s: s, m: m),
+                    const SizedBox(height: 10),
+                  ],
+                ],
                 SectionTitle('👁 ${s.mostWatched}'),
                 SizedBox(
                   height: 150,
@@ -1414,13 +1468,27 @@ class _NewsPageState extends State<NewsPage> {
                     children: [
                       for (final n in AdminStore.instance.customNews)
                         Card(
-                          child: ListTile(
-                            leading: const Text('👑',
-                                style: TextStyle(fontSize: 22)),
-                            title: Text(n.$1,
-                                style: const TextStyle(
-                                    fontWeight: FontWeight.w800)),
-                            subtitle: Text(n.$2),
+                          clipBehavior: Clip.antiAlias,
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              if (n.image.isNotEmpty)
+                                adminImage(n.image, height: 180),
+                              ListTile(
+                                leading: const Text('👑',
+                                    style: TextStyle(fontSize: 22)),
+                                title: Text(n.title,
+                                    style: const TextStyle(
+                                        fontWeight: FontWeight.w800)),
+                                subtitle: Text(
+                                    '${n.body}\n${s.ar ? 'المصدر' : 'Source'}: ${n.source}'),
+                                isThreeLine: true,
+                                onTap: n.link.isEmpty
+                                    ? null
+                                    : () => launchUrl(Uri.parse(n.link),
+                                        mode: LaunchMode.externalApplication),
+                              ),
+                            ],
                           ),
                         ),
                     ],
@@ -2604,6 +2672,18 @@ class PlayerPage extends StatelessWidget {
       );
 }
 
+Widget adminImage(String image, {double height = 170}) {
+  if (image.startsWith('data:')) {
+    try {
+      return Image.memory(base64Decode(image.split(',').last),
+          height: height, width: double.infinity, fit: BoxFit.cover);
+    } catch (_) {
+      return const SizedBox.shrink();
+    }
+  }
+  return NetImage(image, height: height);
+}
+
 class AdminPage extends StatefulWidget {
   final S s;
   const AdminPage({super.key, required this.s});
@@ -2614,98 +2694,309 @@ class AdminPage extends StatefulWidget {
 class _AdminPageState extends State<AdminPage> {
   final _title = TextEditingController();
   final _body = TextEditingController();
+  final _image = TextEditingController();
+  final _source = TextEditingController(text: '90Live');
+  final _link = TextEditingController();
   final _notif = TextEditingController();
+  final _adText = TextEditingController();
+  final _adLink = TextEditingController();
+  int? _editing;
 
   @override
   void initState() {
     super.initState();
     AdminStore.instance.load();
-  PredictionsStore.instance.load();
+  }
+
+  Future<void> _pickImage() async {
+    final file = await ImagePicker().pickImage(
+        source: ImageSource.gallery, maxWidth: 1200, imageQuality: 80);
+    if (file == null) return;
+    final bytes = await file.readAsBytes();
+    final data = 'data:image/jpeg;base64,${base64Encode(bytes)}';
+    await AdminStore.instance.addImage(data);
+    setState(() => _image.text = data);
+  }
+
+  void _editNews(int i) {
+    final n = AdminStore.instance.customNews[i];
+    setState(() {
+      _editing = i;
+      _title.text = n.title;
+      _body.text = n.body;
+      _image.text = n.image;
+      _source.text = n.source;
+      _link.text = n.link;
+    });
   }
 
   @override
   Widget build(BuildContext context) {
     final s = widget.s;
+    final store = AdminStore.instance;
     return Scaffold(
       appBar: AppBar(title: Text(s.ar ? 'لوحة التحكم' : 'Admin panel')),
       body: responsive(
         context,
         ListenableBuilder(
-          listenable: AdminStore.instance,
+          listenable: store,
           builder: (context, _) => ListView(
             padding: const EdgeInsets.all(16),
             children: [
-              SectionTitle(s.ar ? 'إحصائيات التطبيق' : 'App stats'),
+              SectionTitle(s.ar ? '📊 الإحصائيات' : '📊 Statistics'),
+              Wrap(
+                spacing: 10,
+                runSpacing: 10,
+                children: [
+                  _statChip(s.ar ? 'مشاهدات التطبيق' : 'App views',
+                      '${store.views}'),
+                  _statChip(
+                      s.ar ? 'المستخدمون' : 'Users',
+                      UserStore.instance.hasAccount ? '1' : '0'),
+                  _statChip(s.ar ? 'أخبار مضافة' : 'Custom news',
+                      '${store.customNews.length}'),
+                  _statChip(s.ar ? 'صور مرفوعة' : 'Images',
+                      '${store.images.length}'),
+                  _statChip(s.ar ? 'إعلانات' : 'Ads', '${store.ads.length}'),
+                ],
+              ),
+              const SizedBox(height: 22),
+              SectionTitle(s.ar ? '👥 المستخدمون والصلاحيات' : '👥 Users & roles'),
+              Wrap(
+                spacing: 8,
+                children: [
+                  for (final (role, label) in [
+                    ('admin', s.ar ? 'مدير' : 'Admin'),
+                    ('editor', s.ar ? 'محرر' : 'Editor'),
+                    ('viewer', s.ar ? 'مشاهد' : 'Viewer'),
+                  ])
+                    ChoiceChip(
+                      label: Text(label),
+                      selected: store.role == role,
+                      onSelected: (_) => store.setRole(role),
+                    ),
+                ],
+              ),
+              if (UserStore.instance.hasAccount)
+                ListTile(
+                  leading: const Icon(Icons.person, color: kNeon),
+                  title: Text(UserStore.instance.name),
+                  subtitle: Text(UserStore.instance.email),
+                ),
+              const SizedBox(height: 22),
+              SectionTitle(s.ar
+                  ? '📰 محرر الأخبار (إضافة وتعديل وحذف)'
+                  : '📰 News editor (add/edit/delete)'),
+              if (!store.canEdit)
+                Text(s.ar
+                    ? 'صلاحية المشاهد لا تسمح بالتحرير.'
+                    : 'Viewer role cannot edit.')
+              else ...[
+                TextField(
+                  controller: _title,
+                  decoration: InputDecoration(
+                      labelText: s.ar ? 'عنوان الخبر' : 'Headline',
+                      border: const OutlineInputBorder()),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: _body,
+                  maxLines: 4,
+                  decoration: InputDecoration(
+                      labelText: s.ar ? 'نص الخبر' : 'Story text',
+                      border: const OutlineInputBorder()),
+                ),
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        controller: _image,
+                        decoration: InputDecoration(
+                            labelText:
+                                s.ar ? 'رابط الصورة الرئيسية' : 'Main image URL',
+                            border: const OutlineInputBorder()),
+                      ),
+                    ),
+                    IconButton(
+                      icon: const Icon(Icons.upload, color: kNeon),
+                      tooltip: s.ar ? 'رفع صورة' : 'Upload image',
+                      onPressed: _pickImage,
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        controller: _source,
+                        decoration: InputDecoration(
+                            labelText: s.ar ? 'مصدر الخبر' : 'Source',
+                            border: const OutlineInputBorder()),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: TextField(
+                        controller: _link,
+                        decoration: InputDecoration(
+                            labelText: s.ar ? 'رابط الخبر' : 'Story link',
+                            border: const OutlineInputBorder()),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                FilledButton(
+                  style: FilledButton.styleFrom(
+                      backgroundColor: kNeon, foregroundColor: kBlack),
+                  onPressed: () {
+                    if (_title.text.trim().isEmpty) return;
+                    store.saveNews(
+                      AdminNews(_title.text.trim(), _body.text.trim(),
+                          image: _image.text.trim(),
+                          source: _source.text.trim(),
+                          link: _link.text.trim()),
+                      index: _editing,
+                    );
+                    setState(() => _editing = null);
+                    _title.clear();
+                    _body.clear();
+                    _image.clear();
+                    _link.clear();
+                  },
+                  child: Text(
+                      _editing == null
+                          ? (s.ar ? 'نشر الخبر' : 'Publish')
+                          : (s.ar ? 'حفظ التعديل' : 'Save changes'),
+                      style: const TextStyle(fontWeight: FontWeight.w900)),
+                ),
+              ],
+              const SizedBox(height: 14),
+              for (var i = 0; i < store.customNews.length; i++)
+                Card(
+                  clipBehavior: Clip.antiAlias,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      if (store.customNews[i].image.isNotEmpty)
+                        adminImage(store.customNews[i].image, height: 150),
+                      ListTile(
+                        title: Text(store.customNews[i].title,
+                            style:
+                                const TextStyle(fontWeight: FontWeight.w800)),
+                        subtitle: Text(
+                            store.customNews[i].body +
+                                '\n' +
+                                (s.ar ? 'المصدر' : 'Source') +
+                                ': ' +
+                                store.customNews[i].source),
+                        isThreeLine: true,
+                        trailing: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            IconButton(
+                              icon: const Icon(Icons.edit, color: kElectric),
+                              onPressed:
+                                  store.canEdit ? () => _editNews(i) : null,
+                            ),
+                            IconButton(
+                              icon: const Icon(Icons.delete_outline),
+                              onPressed: store.canEdit
+                                  ? () => store.removeNews(i)
+                                  : null,
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              const SizedBox(height: 22),
+              SectionTitle(s.ar ? '🖼 إدارة الصور' : '🖼 Image manager'),
+              FilledButton.icon(
+                style: FilledButton.styleFrom(
+                    backgroundColor: kElectric, foregroundColor: kBlack),
+                onPressed: store.canEdit ? _pickImage : null,
+                icon: const Icon(Icons.upload),
+                label: Text(s.ar ? 'رفع صورة خبر أو غلاف' : 'Upload image'),
+              ),
+              const SizedBox(height: 10),
+              Wrap(
+                spacing: 10,
+                runSpacing: 10,
+                children: [
+                  for (var i = 0; i < store.images.length; i++)
+                    Stack(
+                      children: [
+                        ClipRRect(
+                          borderRadius: BorderRadius.circular(14),
+                          child: SizedBox(
+                              width: 150,
+                              height: 100,
+                              child: adminImage(store.images[i], height: 100)),
+                        ),
+                        Positioned(
+                          top: 2,
+                          right: 2,
+                          child: IconButton(
+                            icon: const Icon(Icons.delete, color: Colors.red),
+                            onPressed: () => store.removeImage(i),
+                          ),
+                        ),
+                      ],
+                    ),
+                ],
+              ),
+              const SizedBox(height: 22),
+              SectionTitle(s.ar ? '⚽ إدارة المباريات' : '⚽ Match manager'),
               FutureBuilder<List<MatchItem>>(
                 future: LiveData.fetchMatches(),
                 builder: (context, snap) {
-                  final matches = snap.data ?? const <MatchItem>[];
-                  return Wrap(
-                    spacing: 10,
-                    runSpacing: 10,
+                  final matches =
+                      (snap.data ?? const <MatchItem>[]).take(12).toList();
+                  if (matches.isEmpty) {
+                    return Text(s.ar ? 'لا مباريات' : 'No matches');
+                  }
+                  return Column(
                     children: [
-                      _statChip(
-                          s.ar ? 'مباريات اليوم والغد' : 'Matches',
-                          '${matches.length}'),
-                      _statChip(s.ar ? 'مباشرة الآن' : 'Live now',
-                          '${matches.where((m) => m.isLive).length}'),
-                      _statChip(s.ar ? 'بطولات' : 'Tournaments',
-                          '${kLeagues.length}'),
-                      _statChip(s.ar ? 'أخبار مضافة' : 'Custom news',
-                          '${AdminStore.instance.customNews.length}'),
-                      _statChip(
-                          s.ar ? 'فرق مفضلة' : 'Favourite teams',
-                          '${UserStore.instance.favTeams.length}'),
+                      for (final m in matches)
+                        Card(
+                          child: ListTile(
+                            dense: true,
+                            title: Text(
+                                '${s.ar ? m.homeAr : m.homeEn} × ${s.ar ? m.awayAr : m.awayEn}'),
+                            subtitle: Text(s.ar ? m.leagueAr : m.leagueEn),
+                            trailing: IconButton(
+                              icon: Icon(
+                                store.pinnedMatches.contains(m.id)
+                                    ? Icons.push_pin
+                                    : Icons.push_pin_outlined,
+                                color: kGold,
+                              ),
+                              tooltip: s.ar ? 'تثبيت بالرئيسية' : 'Pin to home',
+                              onPressed: () => store.togglePin(m.id),
+                            ),
+                          ),
+                        ),
                     ],
                   );
                 },
               ),
               const SizedBox(height: 22),
-              SectionTitle(s.ar ? 'إضافة خبر' : 'Add news'),
-              TextField(
-                controller: _title,
-                decoration: InputDecoration(
-                    labelText: s.ar ? 'عنوان الخبر' : 'Headline',
-                    border: const OutlineInputBorder()),
-              ),
-              const SizedBox(height: 10),
-              TextField(
-                controller: _body,
-                maxLines: 3,
-                decoration: InputDecoration(
-                    labelText: s.ar ? 'نص الخبر' : 'Story text',
-                    border: const OutlineInputBorder()),
-              ),
-              const SizedBox(height: 10),
-              FilledButton(
-                style: FilledButton.styleFrom(
-                    backgroundColor: kNeon, foregroundColor: kBlack),
-                onPressed: () {
-                  if (_title.text.trim().isEmpty) return;
-                  AdminStore.instance.addNews(_title.text, _body.text);
-                  _title.clear();
-                  _body.clear();
-                },
-                child: Text(s.ar ? 'نشر الخبر' : 'Publish',
-                    style: const TextStyle(fontWeight: FontWeight.w900)),
-              ),
-              const SizedBox(height: 14),
-              for (var i = 0;
-                  i < AdminStore.instance.customNews.length;
-                  i++)
-                Card(
-                  child: ListTile(
-                    title: Text(AdminStore.instance.customNews[i].$1,
-                        style: const TextStyle(fontWeight: FontWeight.w800)),
-                    subtitle: Text(AdminStore.instance.customNews[i].$2),
-                    trailing: IconButton(
-                      icon: const Icon(Icons.delete_outline),
-                      onPressed: () => AdminStore.instance.removeNews(i),
-                    ),
-                  ),
+              SectionTitle(s.ar ? '🏆 إدارة البطولات' : '🏆 Tournament manager'),
+              for (final l in kLeagues)
+                SwitchListTile(
+                  title: Text('${l.emoji} ${s.ar ? l.ar : l.en}'),
+                  value: !store.hiddenLeagues.contains(l.code),
+                  activeThumbColor: kNeon,
+                  onChanged: store.isAdmin
+                      ? (_) => store.toggleLeague(l.code)
+                      : null,
                 ),
               const SizedBox(height: 22),
-              SectionTitle(s.ar ? 'إرسال إشعار' : 'Send notification'),
+              SectionTitle(s.ar ? '📣 إشعارات جماعية' : '📣 Broadcast notifications'),
               TextField(
                 controller: _notif,
                 decoration: InputDecoration(
@@ -2716,24 +3007,74 @@ class _AdminPageState extends State<AdminPage> {
               FilledButton(
                 style: FilledButton.styleFrom(
                     backgroundColor: kElectric, foregroundColor: kBlack),
-                onPressed: () {
-                  if (_notif.text.trim().isEmpty) return;
-                  NotificationsStore.instance
-                      .add('90Live 👑', _notif.text.trim());
-                  _notif.clear();
-                  ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-                      content: Text(s.ar
-                          ? 'تم إرسال الإشعار داخل التطبيق'
-                          : 'Notification sent in-app')));
-                },
-                child: Text(s.ar ? 'إرسال' : 'Send',
+                onPressed: store.canEdit
+                    ? () {
+                        if (_notif.text.trim().isEmpty) return;
+                        NotificationsStore.instance
+                            .add('90Live إشعار مباشر', _notif.text.trim());
+                        _notif.clear();
+                        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                            content: Text(s.ar
+                                ? 'تم إرسال الإشعار الجماعي داخل التطبيق'
+                                : 'Broadcast sent in-app')));
+                      }
+                    : null,
+                child: Text(s.ar ? 'إرسال للجميع' : 'Send to all',
                     style: const TextStyle(fontWeight: FontWeight.w900)),
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: 22),
+              SectionTitle(s.ar ? '📢 إدارة الإعلانات' : '📢 Ads manager'),
+              SwitchListTile(
+                title: Text(s.ar ? 'تفعيل الإعلانات' : 'Enable ads'),
+                value: store.adsEnabled,
+                activeThumbColor: kNeon,
+                onChanged: store.isAdmin ? store.setAdsEnabled : null,
+              ),
+              TextField(
+                controller: _adText,
+                decoration: InputDecoration(
+                    labelText: s.ar ? 'نص الإعلان' : 'Ad text',
+                    border: const OutlineInputBorder()),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: _adLink,
+                decoration: InputDecoration(
+                    labelText: s.ar ? 'رابط الإعلان' : 'Ad link',
+                    border: const OutlineInputBorder()),
+              ),
+              const SizedBox(height: 10),
+              FilledButton(
+                style: FilledButton.styleFrom(
+                    backgroundColor: kGold, foregroundColor: kBlack),
+                onPressed: store.isAdmin
+                    ? () {
+                        if (_adText.text.trim().isEmpty) return;
+                        store.addAd(_adText.text, _adLink.text);
+                        _adText.clear();
+                        _adLink.clear();
+                      }
+                    : null,
+                child: Text(s.ar ? 'إضافة إعلان بالرئيسية' : 'Add home ad',
+                    style: const TextStyle(fontWeight: FontWeight.w900)),
+              ),
+              for (var i = 0; i < store.ads.length; i++)
+                Card(
+                  child: ListTile(
+                    leading: const Icon(Icons.campaign, color: kGold),
+                    title: Text(store.ads[i].$1),
+                    subtitle: Text(store.ads[i].$2),
+                    trailing: IconButton(
+                      icon: const Icon(Icons.delete_outline),
+                      onPressed: () => store.removeAd(i),
+                    ),
+                  ),
+                ),
+              const SizedBox(height: 14),
               Text(
                   s.ar
-                      ? 'لوحة تحكم محلية على هذا الجهاز؛ إدارة المستخدمين والمزامنة تأتي مع Firebase.'
-                      : 'Local admin panel on this device; user management and sync come with Firebase.',
+                      ? 'لوحة تحكم محلية على هذا الجهاز (كمبيوتر أو هاتف)؛ إدارة مستخدمين حقيقية ومزامنة تأتي مع Firebase.'
+                      : 'Local admin panel on this device; real user management and sync come with Firebase.',
                   style: TextStyle(color: Theme.of(context).hintColor)),
             ],
           ),
@@ -3043,6 +3384,15 @@ class SettingsPage extends StatelessWidget {
             padding: const EdgeInsets.all(16),
             children: [
               SectionTitle(s.ar ? 'المظهر' : 'Appearance'),
+              SwitchListTile(
+                title: Text(s.ar ? 'وضع التلفاز 📺' : 'TV mode 📺'),
+                subtitle: Text(s.ar
+                    ? 'نص أكبر وتخطيط أوسع للشاشات الكبيرة'
+                    : 'Larger text and wider layout for big screens'),
+                value: UserStore.instance.tvMode,
+                activeThumbColor: kNeon,
+                onChanged: UserStore.instance.setTvMode,
+              ),
               SwitchListTile(
                 title: Text(s.ar ? 'الوضع الليلي 🌙' : 'Dark mode 🌙'),
                 value: isDark,
