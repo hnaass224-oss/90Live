@@ -1,0 +1,10 @@
+services:
+  - type: web
+    name: 90live
+    runtime: static
+    buildCommand: echo "90Live - no build step"
+    staticPublishPath: .
+    routes:
+      - type: rewrite
+        source: /*
+        destination: /index.html
