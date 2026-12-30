@@ -1466,6 +1466,41 @@ class _NewsPageState extends State<NewsPage> {
                   listenable: AdminStore.instance,
                   builder: (context, _) => Column(
                     children: [
+                      FutureBuilder<List<Map<String, dynamic>>>(
+                        future: ServerApi.fetchServerNews(),
+                        builder: (context, snap) {
+                          final items = snap.data ?? const [];
+                          return Column(
+                            children: [
+                              for (final n in items)
+                                Card(
+                                  clipBehavior: Clip.antiAlias,
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      if ((n['image_url'] ?? '')
+                                          .toString()
+                                          .isNotEmpty)
+                                        NetImage(n['image_url'].toString(),
+                                            height: 180),
+                                      ListTile(
+                                        leading: const Text('🌐',
+                                            style: TextStyle(fontSize: 22)),
+                                        title: Text(
+                                            (n['title'] ?? '').toString(),
+                                            style: const TextStyle(
+                                                fontWeight: FontWeight.w800)),
+                                        subtitle: Text(
+                                            (n['body'] ?? '').toString()),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                            ],
+                          );
+                        },
+                      ),
                       for (final n in AdminStore.instance.customNews)
                         Card(
                           clipBehavior: Clip.antiAlias,

@@ -1042,3 +1042,21 @@ extension LiveDataVideos on LiveData {
     return results.expand((e) => e).where((v) => seen.add(v.url)).toList();
   }
 }
+
+
+/// خادم 90Live على Render (مجاني) — أخبار وإعلانات من لوحة الإدارة لاحقاً.
+class ServerApi {
+  static const base = 'https://nine0live-server.onrender.com';
+  static Future<List<Map<String, dynamic>>> fetchServerNews() async {
+    try {
+      final r = await http
+          .get(Uri.parse('$base/news'))
+          .timeout(const Duration(seconds: 20));
+      if (r.statusCode != 200) return const [];
+      final list = jsonDecode(utf8.decode(r.bodyBytes)) as List;
+      return list.cast<Map<String, dynamic>>();
+    } catch (_) {
+      return const [];
+    }
+  }
+}
