@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'dart:convert';
 
 import 'package:image_picker/image_picker.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -22,10 +23,10 @@ void main() {
 }
 
 // ---------- الهوية البصرية ----------
-const kBlack = Color(0xFF02040A);
-const kNavy = Color(0xFF071228);
-const kNavyCard = Color(0xFF0B1B3A);
-const kNeon = Color(0xFF00FF87); // أخضر نيون
+const kBlack = Color(0xFF050705);
+const kNavy = Color(0xFF0A0F0A);
+const kNavyCard = Color(0xFF121812);
+const kNeon = Color(0xFFB6FF00); // ليموني نيون
 const kElectric = Color(0xFF00C2FF); // أزرق كهربائي
 const kGold = Color(0xFFFFC531);
 
@@ -156,17 +157,17 @@ class _NinetyLiveAppState extends State<NinetyLiveApp> {
         color: dark ? kNavyCard : Colors.white,
         elevation: dark ? 0 : 2,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(18),
-          side: BorderSide(color: dark ? kElectric.withValues(alpha: .25) : Colors.transparent),
+          borderRadius: BorderRadius.circular(24),
+          side: BorderSide(color: dark ? kNeon.withValues(alpha: .18) : Colors.transparent),
         ),
       ),
       navigationBarTheme: NavigationBarThemeData(
         backgroundColor: dark ? kNavy : Colors.white,
-        indicatorColor: kNeon.withValues(alpha: .22),
+        indicatorColor: kNeon,
         labelTextStyle: WidgetStateProperty.all(const TextStyle(fontSize: 12)),
       ),
       chipTheme: ChipThemeData(
-        selectedColor: kElectric,
+        selectedColor: kNeon,
         backgroundColor: dark ? kNavyCard : const Color(0xFFE3ECFF),
         labelStyle: TextStyle(color: dark ? Colors.white : kNavy),
       ),
@@ -236,12 +237,42 @@ class _HomeShellState extends State<HomeShell> {
   @override
   void initState() {
     super.initState();
+    _welcome();
     _checkAlerts();
     _alertTimer =
         Timer.periodic(const Duration(minutes: 1), (_) => _checkAlerts());
   }
 
   @override
+
+  Future<void> _welcome() async {
+    final p = await SharedPreferences.getInstance();
+    if (p.getBool('welcomed') ?? false) return;
+    await p.setBool('welcomed', true);
+    if (!mounted) return;
+    final s = widget.s;
+    showDialog<void>(
+      context: context,
+      builder: (context) => AlertDialog(
+        backgroundColor: kNavyCard,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)),
+        title: const Text('👑 90Live',
+            style: TextStyle(color: kNeon, fontWeight: FontWeight.w900)),
+        content: Text(s.ar
+            ? 'أهلاً بك في 90Live!\n\n⚽ نتائج مباشرة لحظة بلحظة\n📰 أخبار وصور وفيديوهات\n🏆 بطولات وترتيب وهدافون\n⭐ اختر فرقك المفضلة وفعّل إشعارات الأهداف'
+            : 'Welcome to 90Live!\n\n⚽ Live scores moment by moment\n📰 News, photos and videos\n🏆 Tournaments, tables and scorers\n⭐ Pick favourite teams and enable goal alerts'),
+        actions: [
+          FilledButton(
+            style: FilledButton.styleFrom(
+                backgroundColor: kNeon, foregroundColor: Colors.black),
+            onPressed: () => Navigator.of(context).pop(),
+            child: Text(s.ar ? 'ابدأ الآن 🚀' : 'Get started 🚀'),
+          ),
+        ],
+      ),
+    );
+  }
+
   void dispose() {
     _alertTimer?.cancel();
     super.dispose();
@@ -524,6 +555,96 @@ void openMatch(BuildContext context, S s, MatchItem m) {
   ));
 }
 
+/// تشكيلة على ملعب — مستوحاة من صور التصميم
+class PitchView extends StatelessWidget {
+  final RosterTeam team;
+  const PitchView({super.key, required this.team});
+  @override
+  Widget build(BuildContext context) {
+    final rows = <List<RosterPlayer>>[];
+    final parts = team.formation
+        .split('-')
+        .map((e) => int.tryParse(e.trim()) ?? 0)
+        .where((e) => e > 0)
+        .toList();
+    var idx = 0;
+    List<RosterPlayer> take(int n) {
+      final r = team.starters.skip(idx).take(n).toList();
+      idx += r.length;
+      return r;
+    }
+    if (team.starters.isNotEmpty) rows.add(take(1));
+    if (parts.isEmpty) {
+      while (idx < team.starters.length) {
+        rows.add(take(4));
+      }
+    } else {
+      for (final n in parts) {
+        rows.add(take(n));
+      }
+      if (idx < team.starters.length) rows.add(take(11));
+    }
+    return Container(
+      margin: const EdgeInsets.only(bottom: 14),
+      padding: const EdgeInsets.symmetric(vertical: 18, horizontal: 8),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(24),
+        gradient: const LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [Color(0xFF14532D), Color(0xFF166534), Color(0xFF14532D)],
+        ),
+        border: Border.all(color: Colors.white24),
+      ),
+      child: Column(
+        children: [
+          for (final row in rows.reversed)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 10),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                children: [
+                  for (final pl in row)
+                    SizedBox(
+                      width: 64,
+                      child: Column(
+                        children: [
+                          CircleAvatar(
+                            radius: 19,
+                            backgroundColor: kBlack,
+                            foregroundColor: kNeon,
+                            child: Text(pl.jersey,
+                                style: const TextStyle(
+                                    fontWeight: FontWeight.w900, fontSize: 13)),
+                          ),
+                          const SizedBox(height: 3),
+                          Text(
+                            pl.name.split(' ').last,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            textAlign: TextAlign.center,
+                            style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 11,
+                                fontWeight: FontWeight.w700,
+                                shadows: [Shadow(blurRadius: 4)]),
+                          ),
+                          if (pl.rating > 0)
+                            Text('⭐${pl.rating.toStringAsFixed(1)}',
+                                style: const TextStyle(
+                                    color: kGold, fontSize: 10)),
+                        ],
+                      ),
+                    ),
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
 class MatchCard extends StatelessWidget {
   final S s;
   final MatchItem m;
@@ -550,7 +671,7 @@ class MatchCard extends StatelessWidget {
   Widget build(BuildContext context) {
     return Card(
       child: InkWell(
-        borderRadius: BorderRadius.circular(18),
+        borderRadius: BorderRadius.circular(24),
         onTap: () => openMatch(context, s, m),
         child: Padding(
           padding: const EdgeInsets.all(16),
@@ -833,7 +954,7 @@ class _HomePageState extends State<HomePage> {
                         width: 118,
                         child: Card(
                           child: InkWell(
-                            borderRadius: BorderRadius.circular(18),
+                            borderRadius: BorderRadius.circular(24),
                             onTap: () => Navigator.of(context).push(
                               MaterialPageRoute(
                                 builder: (_) =>
@@ -1166,20 +1287,63 @@ class _MatchesPageState extends State<MatchesPage> {
               padding: const EdgeInsets.all(16),
               children: [
                 SectionTitle(s.matches),
-                Wrap(
-                  spacing: 8,
-                  children: [
-                    for (final (o, label) in [
-                      (-1, s.ar ? 'أمس' : 'Yesterday'),
-                      (0, s.ar ? 'اليوم' : 'Today'),
-                      (1, s.ar ? 'غداً' : 'Tomorrow'),
-                    ])
-                      ChoiceChip(
-                        label: Text(label),
-                        selected: _offset == o,
-                        onSelected: (_) => _setOffset(o),
-                      ),
-                  ],
+                SizedBox(
+                  height: 76,
+                  child: ListView(
+                    scrollDirection: Axis.horizontal,
+                    children: [
+                      for (var o = -3; o <= 3; o++)
+                        Builder(builder: (context) {
+                          final d = DateTime.now().add(Duration(days: o));
+                          final sel = _offset == o;
+                          const daysAr = ['الاثنين','الثلاثاء','الأربعاء','الخميس','الجمعة','السبت','الأحد'];
+                          const daysEn = ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'];
+                          return GestureDetector(
+                            onTap: () => _setOffset(o),
+                            child: Container(
+                              width: 58,
+                              margin: const EdgeInsetsDirectional.only(end: 8),
+                              decoration: BoxDecoration(
+                                color: sel ? kNeon : kNavyCard,
+                                borderRadius: BorderRadius.circular(20),
+                                border: Border.all(
+                                    color: kNeon.withValues(alpha: .25)),
+                              ),
+                              child: Column(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  Text(
+                                      o == 0
+                                          ? (s.ar ? 'اليوم' : 'Today')
+                                          : (s.ar
+                                              ? daysAr[d.weekday - 1]
+                                              : daysEn[d.weekday - 1]),
+                                      style: TextStyle(
+                                          fontSize: 10,
+                                          fontWeight: FontWeight.w700,
+                                          color: sel
+                                              ? Colors.black
+                                              : Colors.white70)),
+                                  Text('${d.day}',
+                                      style: TextStyle(
+                                          fontSize: 22,
+                                          fontWeight: FontWeight.w900,
+                                          color: sel
+                                              ? Colors.black
+                                              : Colors.white)),
+                                  Text('${d.month}/${d.year}',
+                                      style: TextStyle(
+                                          fontSize: 9,
+                                          color: sel
+                                              ? Colors.black54
+                                              : Colors.white38)),
+                                ],
+                              ),
+                            ),
+                          );
+                        }),
+                    ],
+                  ),
                 ),
                 const SizedBox(height: 14),
                 if (matches.isEmpty)
@@ -1351,7 +1515,7 @@ class NewsDetailPage extends StatelessWidget {
           children: [
             if (a.image.isNotEmpty)
               ClipRRect(
-                borderRadius: BorderRadius.circular(18),
+                borderRadius: BorderRadius.circular(24),
                 child: NetImage(a.image, height: 240),
               ),
             const SizedBox(height: 16),
@@ -3499,6 +3663,17 @@ class SettingsPage extends StatelessWidget {
                   ),
                 ),
               ),
+              Card(
+                child: ListTile(
+                  leading: const Icon(Icons.backup_outlined, color: kNeon),
+                  title: Text(s.ar ? 'نسخة احتياطية' : 'Backup'),
+                  subtitle: Text(s.ar
+                      ? 'تصدير أو استيراد حسابك ومفضلتك وتوقعاتك'
+                      : 'Export or import account, favourites and predictions'),
+                  trailing: const Icon(Icons.chevron_right, color: kNeon),
+                  onTap: () => _backupDialog(context),
+                ),
+              ),
               const SizedBox(height: 22),
               Center(
                 child: Text('90Live 👑 v1.0.0',
@@ -3507,6 +3682,81 @@ class SettingsPage extends StatelessWidget {
             ],
           ),
         ),
+      ),
+    );
+  }
+
+  void _backupDialog(BuildContext context) {
+    final u = UserStore.instance;
+    final data = jsonEncode({
+      'name': u.name,
+      'email': u.email,
+      'favTeams': u.favTeams.toList(),
+      'favLeagues': u.favLeagues.toList(),
+      'favMatches': u.favMatches.toList(),
+      'favPlayers': u.favPlayers.toList(),
+      'predictions': PredictionsStore.instance.picks,
+    });
+    final ctrl = TextEditingController();
+    showDialog<void>(
+      context: context,
+      builder: (context) => AlertDialog(
+        backgroundColor: kNavyCard,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+        title: Text(s.ar ? '💾 نسخة احتياطية' : '💾 Backup'),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(s.ar
+                  ? 'انسخ هذا النص واحفظه، أو الصق نسخة سابقة لاستيرادها:'
+                  : 'Copy this text to keep it, or paste a previous backup to import:'),
+              const SizedBox(height: 10),
+              SelectableText(data,
+                  style: const TextStyle(fontSize: 11, color: kNeon)),
+              const SizedBox(height: 12),
+              TextField(
+                controller: ctrl,
+                maxLines: 3,
+                decoration: InputDecoration(
+                    hintText: s.ar ? 'الصق النسخة هنا…' : 'Paste backup here…'),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Share.share(data),
+            child: Text(s.ar ? 'مشاركة النسخة' : 'Share backup'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(
+                backgroundColor: kNeon, foregroundColor: Colors.black),
+            onPressed: () async {
+              try {
+                final m = jsonDecode(ctrl.text.trim()) as Map<String, dynamic>;
+                u.name = '${m['name'] ?? ''}';
+                u.email = '${m['email'] ?? ''}';
+                u.favTeams = ((m['favTeams'] as List?) ?? []).map((e) => '$e').toSet();
+                u.favLeagues = ((m['favLeagues'] as List?) ?? []).map((e) => '$e').toSet();
+                u.favMatches = ((m['favMatches'] as List?) ?? []).map((e) => '$e').toSet();
+                u.favPlayers = ((m['favPlayers'] as List?) ?? []).map((e) => '$e').toSet();
+                await u.saveAll();
+                final preds = (m['predictions'] as Map?) ?? {};
+                for (final e in preds.entries) {
+                  await PredictionsStore.instance.pick('${e.key}', '${e.value}');
+                }
+                if (context.mounted) Navigator.of(context).pop();
+              } catch (_) {
+                if (context.mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                      content: Text(s.ar ? 'النسخة غير صالحة' : 'Invalid backup')));
+                }
+              }
+            },
+            child: Text(s.ar ? 'استيراد' : 'Import'),
+          ),
+        ],
       ),
     );
   }
@@ -4136,6 +4386,7 @@ class _MatchDetailsPageState extends State<MatchDetailsPage> {
               style:
                   const TextStyle(color: kNeon, fontWeight: FontWeight.w900)),
           const SizedBox(height: 8),
+          PitchView(team: team),
           for (final pl in team.starters) _playerTile(pl),
           const SizedBox(height: 14),
           Text(s.ar ? 'الاحتياطية' : 'Bench',

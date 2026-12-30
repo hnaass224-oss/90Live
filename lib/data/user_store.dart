@@ -34,6 +34,8 @@ class UserStore extends ChangeNotifier {
     notifyListeners();
   }
 
+  Future<void> saveAll() => _save();
+
   Future<void> _save() async {
     final p = await SharedPreferences.getInstance();
     await p.setString('name', name);
