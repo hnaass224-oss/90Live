@@ -12,6 +12,7 @@ class UserStore extends ChangeNotifier {
   Set<String> favTeams = {};
   Set<String> favLeagues = {};
   Set<String> favMatches = {};
+  Set<String> favPlayers = {}; // id|leagueCode|name
   bool loaded = false;
 
   bool get hasAccount => name.isNotEmpty;
@@ -24,6 +25,7 @@ class UserStore extends ChangeNotifier {
     favTeams = (p.getStringList('favTeams') ?? const []).toSet();
     favLeagues = (p.getStringList('favLeagues') ?? const []).toSet();
     favMatches = (p.getStringList('favMatches') ?? const []).toSet();
+    favPlayers = (p.getStringList('favPlayers') ?? const []).toSet();
     loaded = true;
     notifyListeners();
   }
@@ -35,6 +37,7 @@ class UserStore extends ChangeNotifier {
     await p.setStringList('favTeams', favTeams.toList());
     await p.setStringList('favLeagues', favLeagues.toList());
     await p.setStringList('favMatches', favMatches.toList());
+    await p.setStringList('favPlayers', favPlayers.toList());
     notifyListeners();
   }
 
@@ -66,6 +69,16 @@ class UserStore extends ChangeNotifier {
   }
 
   bool isFavMatch(String id) => favMatches.contains(id);
+
+  Future<void> togglePlayer(String entry) async {
+    favPlayers.contains(entry)
+        ? favPlayers.remove(entry)
+        : favPlayers.add(entry);
+    await _save();
+  }
+
+  bool isFavPlayer(String id) =>
+      favPlayers.any((e) => e.split('|').first == id);
 }
 
 class AppNotification {

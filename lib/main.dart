@@ -275,7 +275,7 @@ class _HomeShellState extends State<HomeShell> {
       MatchesPage(s: s),
       NewsPage(s: s),
       TournamentsPage(s: s),
-      VideosPage(s: s),
+      FavouritesPage(s: s),
     ];
     return Scaffold(
       appBar: AppBar(
@@ -350,7 +350,7 @@ class _HomeShellState extends State<HomeShell> {
           NavigationDestination(icon: const Icon(Icons.sports_soccer_outlined), selectedIcon: const Icon(Icons.sports_soccer), label: s.matches),
           NavigationDestination(icon: const Icon(Icons.newspaper_outlined), selectedIcon: const Icon(Icons.newspaper), label: s.news),
           NavigationDestination(icon: const Icon(Icons.emoji_events_outlined), selectedIcon: const Icon(Icons.emoji_events), label: s.tournaments),
-          NavigationDestination(icon: const Icon(Icons.play_circle_outline), selectedIcon: const Icon(Icons.play_circle), label: s.videos),
+          NavigationDestination(icon: const Icon(Icons.star_border), selectedIcon: const Icon(Icons.star), label: s.ar ? 'المفضلة' : 'Favourites'),
         ],
       ),
     );
@@ -919,6 +919,16 @@ class MatchesPage extends StatefulWidget {
 class _MatchesPageState extends State<MatchesPage> {
   late Future<List<MatchItem>> _future;
   Timer? _timer;
+  int _offset = 0; // -1 أمس، 0 اليوم، 1 غداً
+
+  void _setOffset(int o) {
+    setState(() {
+      _offset = o;
+      _future = o == 0
+          ? LiveData.fetchMatches(force: true)
+          : LiveData.fetchMatchesForDate(o);
+    });
+  }
 
   @override
   void initState() {
@@ -942,8 +952,7 @@ class _MatchesPageState extends State<MatchesPage> {
       context,
       RefreshIndicator(
         color: kNeon,
-        onRefresh: () async =>
-            setState(() => _future = LiveData.fetchMatches(force: true)),
+        onRefresh: () async => _setOffset(_offset),
         child: FutureBuilder<List<MatchItem>>(
           future: _future,
           builder: (context, snap) {
@@ -956,7 +965,25 @@ class _MatchesPageState extends State<MatchesPage> {
             return ListView(
               padding: const EdgeInsets.all(16),
               children: [
-                SectionTitle(s.todayTomorrow),
+                SectionTitle(s.matches),
+                Wrap(
+                  spacing: 8,
+                  children: [
+                    for (final (o, label) in [
+                      (-1, s.ar ? 'أمس' : 'Yesterday'),
+                      (0, s.ar ? 'اليوم' : 'Today'),
+                      (1, s.ar ? 'غداً' : 'Tomorrow'),
+                    ])
+                      ChoiceChip(
+                        label: Text(label),
+                        selected: _offset == o,
+                        onSelected: (_) => _setOffset(o),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 14),
+                if (matches.isEmpty)
+                  Text(s.ar ? 'لا مباريات في هذا اليوم.' : 'No matches this day.'),
                 for (final m in matches) ...[
                   MatchCard(s: s, m: m),
                   const SizedBox(height: 12),
@@ -1282,6 +1309,76 @@ class _NewsPageState extends State<NewsPage> {
                       textAlign: TextAlign.center,
                       style: TextStyle(color: Theme.of(context).hintColor)),
                 ],
+                const SizedBox(height: 22),
+                SectionTitle(s.ar ? 'فيديوهات 🎬' : 'Videos 🎬'),
+                FutureBuilder<List<VideoItem>>(
+                  future: LiveDataVideos.fetchVideos(),
+                  builder: (context, vs) {
+                    final vids = vs.data ?? const <VideoItem>[];
+                    if (vs.connectionState == ConnectionState.waiting) {
+                      return const Center(
+                          child: CircularProgressIndicator(color: kNeon));
+                    }
+                    if (vids.isEmpty) {
+                      return Text(s.ar
+                          ? 'لا فيديوهات متاحة حالياً.'
+                          : 'No videos available right now.');
+                    }
+                    return Column(
+                      children: [
+                        for (final v in vids) ...[
+                          Card(
+                            clipBehavior: Clip.antiAlias,
+                            child: InkWell(
+                              onTap: () => launchUrl(Uri.parse(v.url),
+                                  mode: LaunchMode.externalApplication),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Stack(
+                                    alignment: Alignment.center,
+                                    children: [
+                                      if (v.thumbnail.isNotEmpty)
+                                        NetImage(v.thumbnail, height: 190),
+                                      Container(
+                                        decoration: BoxDecoration(
+                                          color: kNeon.withValues(alpha: .92),
+                                          shape: BoxShape.circle,
+                                        ),
+                                        padding: const EdgeInsets.all(14),
+                                        child: const Icon(Icons.play_arrow,
+                                            color: kBlack, size: 34),
+                                      ),
+                                    ],
+                                  ),
+                                  Padding(
+                                    padding: const EdgeInsets.all(14),
+                                    child: Row(
+                                      children: [
+                                        Expanded(
+                                          child: Text(v.headline,
+                                              style: const TextStyle(
+                                                  fontSize: 16,
+                                                  fontWeight: FontWeight.w800)),
+                                        ),
+                                        if (v.durationSec > 0)
+                                          Text(v.durationLabel,
+                                              style: const TextStyle(
+                                                  color: kElectric,
+                                                  fontWeight: FontWeight.w800)),
+                                      ],
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 12),
+                        ],
+                      ],
+                    );
+                  },
+                ),
               ],
             );
           },
@@ -2229,7 +2326,24 @@ class PlayerPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: Text(playerName)),
+      appBar: AppBar(
+        title: Text(playerName),
+        actions: [
+          ListenableBuilder(
+            listenable: UserStore.instance,
+            builder: (context, _) => IconButton(
+              icon: Icon(
+                UserStore.instance.isFavPlayer(athleteId)
+                    ? Icons.star
+                    : Icons.star_border,
+                color: kGold,
+              ),
+              onPressed: () => UserStore.instance
+                  .togglePlayer('$athleteId|$leagueCode|$playerName'),
+            ),
+          ),
+        ],
+      ),
       body: responsive(
         context,
         FutureBuilder<PlayerData?>(
@@ -2652,6 +2766,127 @@ class _SearchPageState extends State<SearchPage> {
   }
 }
 
+class FavouritesPage extends StatelessWidget {
+  final S s;
+  const FavouritesPage({super.key, required this.s});
+  @override
+  Widget build(BuildContext context) {
+    final store = UserStore.instance;
+    return responsive(
+      context,
+      ListenableBuilder(
+        listenable: store,
+        builder: (context, _) => ListView(
+          padding: const EdgeInsets.all(16),
+          children: [
+            SectionTitle(s.ar ? 'المفضلة ⭐' : 'Favourites ⭐'),
+            SectionTitle(s.ar ? 'فرقي المفضلة' : 'My favourite teams'),
+            if (store.favTeams.isEmpty)
+              Text(s.ar
+                  ? 'اختر فرقك من صفحة حسابي بالشريط العلوي.'
+                  : 'Pick your teams from your account page.')
+            else
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  for (final team in store.favTeams)
+                    Chip(
+                      avatar: const Icon(Icons.shield, size: 18, color: kNeon),
+                      label: Text(team),
+                      onDeleted: () => store.toggleTeam(team),
+                    ),
+                ],
+              ),
+            const SizedBox(height: 20),
+            SectionTitle(s.ar ? 'لاعبوني المفضلون' : 'My favourite players'),
+            if (store.favPlayers.isEmpty)
+              Text(s.ar
+                  ? 'اضغط نجمة ⭐ في صفحة أي لاعب لإضافته هنا.'
+                  : 'Tap the star on any player page to add them here.')
+            else
+              for (final entry in store.favPlayers)
+                Builder(builder: (context) {
+                  final parts = entry.split('|');
+                  final id = parts.isNotEmpty ? parts[0] : '';
+                  final league = parts.length > 1 ? parts[1] : 'eng.1';
+                  final name = parts.length > 2 ? parts[2] : entry;
+                  return Card(
+                    child: ListTile(
+                      leading: const Icon(Icons.star, color: kGold),
+                      title: Text(name,
+                          style: const TextStyle(fontWeight: FontWeight.w800)),
+                      trailing: const Icon(Icons.chevron_right, color: kNeon),
+                      onTap: () => Navigator.of(context).push(
+                        MaterialPageRoute(
+                            builder: (_) => PlayerPage(
+                                s: s,
+                                leagueCode: league,
+                                athleteId: id,
+                                playerName: name)),
+                      ),
+                    ),
+                  );
+                }),
+            const SizedBox(height: 20),
+            SectionTitle(s.ar ? 'بطولاتي المفضلة' : 'My favourite leagues'),
+            if (store.favLeagues.isEmpty)
+              Text(s.ar
+                  ? 'اختر بطولاتك من صفحة حسابي.'
+                  : 'Pick your leagues from your account page.')
+            else
+              for (final l in kLeagues.where(
+                  (l) => store.favLeagues.contains(l.code)))
+                Card(
+                  child: ListTile(
+                    leading: Text(l.emoji, style: const TextStyle(fontSize: 24)),
+                    title: Text(s.ar ? l.ar : l.en,
+                        style: const TextStyle(fontWeight: FontWeight.w800)),
+                    trailing: const Icon(Icons.chevron_right, color: kNeon),
+                    onTap: () => Navigator.of(context).push(
+                      MaterialPageRoute(
+                          builder: (_) => TournamentPage(s: s, league: l)),
+                    ),
+                  ),
+                ),
+            const SizedBox(height: 20),
+            SectionTitle(s.ar ? 'مبارياتي المفضلة' : 'My favourite matches'),
+            FutureBuilder<List<MatchItem>>(
+              future: LiveData.fetchMatches(),
+              builder: (context, snap) {
+                final matches = (snap.data ?? const <MatchItem>[])
+                    .where((m) =>
+                        store.favMatches.contains(m.id) ||
+                        store.favTeams.contains(m.homeAr) ||
+                        store.favTeams.contains(m.awayAr) ||
+                        store.favLeagues.contains(m.leagueCode))
+                    .toList();
+                if (snap.connectionState == ConnectionState.waiting) {
+                  return const Center(
+                      child: CircularProgressIndicator(color: kNeon));
+                }
+                if (matches.isEmpty) {
+                  return Text(s.ar
+                      ? 'لا مباريات لمفضّلتك اليوم أو غداً.'
+                      : 'No matches for your favourites today or tomorrow.');
+                }
+                return Column(
+                  children: [
+                    for (final m in matches) ...[
+                      MatchCard(s: s, m: m),
+                      const SizedBox(height: 10),
+                    ],
+                  ],
+                );
+              },
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 class MatchDetailsPage extends StatefulWidget {
   final S s;
   final MatchItem match;
@@ -2723,7 +2958,7 @@ class _MatchDetailsPageState extends State<MatchDetailsPage> {
     final s = widget.s;
     final m = widget.match;
     return DefaultTabController(
-      length: 6,
+      length: 7,
       child: Scaffold(
         appBar: AppBar(
           title: Text(s.matchDetails),
@@ -2848,6 +3083,7 @@ class _MatchDetailsPageState extends State<MatchDetailsPage> {
                   Tab(text: s.ar ? 'المواجهات السابقة' : 'Head-to-head'),
                   Tab(text: s.ar ? 'ترتيب الدوري' : 'League standings'),
                   Tab(text: s.ar ? 'أخبار المباراة' : 'Match news'),
+                  Tab(text: s.ar ? 'التعليق المباشر' : 'Live commentary'),
                 ],
               ),
               Expanded(
@@ -2868,6 +3104,7 @@ class _MatchDetailsPageState extends State<MatchDetailsPage> {
                         _h2hTab(context, d),
                         _standingsTab(context, d),
                         _relatedNewsTab(context, d),
+                        _commentaryTab(context, d),
                       ],
                     );
                   },
@@ -3128,6 +3365,32 @@ class _MatchDetailsPageState extends State<MatchDetailsPage> {
         ),
       );
 
+  Widget _commentaryTab(BuildContext context, MatchDetailsData d) {
+    final s = widget.s;
+    if (d.commentary.isEmpty) {
+      return Center(
+          child: Text(s.ar ? 'لا تعليق مباشر بعد' : 'No live commentary yet'));
+    }
+    return ListView(
+      padding: const EdgeInsets.all(16),
+      children: [
+        for (final c in d.commentary)
+          Card(
+            child: ListTile(
+              dense: true,
+              leading: SizedBox(
+                width: 48,
+                child: Text(c.$1,
+                    style: const TextStyle(
+                        color: kNeon, fontWeight: FontWeight.w900)),
+              ),
+              title: Text(c.$2),
+            ),
+          ),
+      ],
+    );
+  }
+
   Widget _demoTabs(BuildContext context) {
     final s = widget.s;
     return TabBarView(
@@ -3174,6 +3437,7 @@ class _MatchDetailsPageState extends State<MatchDetailsPage> {
         Center(child: Text(s.ar ? 'لا بيانات بعد' : 'No data yet')),
         Center(child: Text(s.ar ? 'لا بيانات بعد' : 'No data yet')),
         Center(child: Text(s.ar ? 'لا أخبار بعد' : 'No news yet')),
+        Center(child: Text(s.ar ? 'لا تعليق بعد' : 'No commentary yet')),
       ],
     );
   }

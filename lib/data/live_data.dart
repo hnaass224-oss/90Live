@@ -136,6 +136,28 @@ class LiveData {
     return all;
   }
 
+  /// مباريات يوم محدد (إزاحة بالأيام من اليوم: -1 أمس، 0 اليوم، 1 غداً).
+  static Future<List<MatchItem>> fetchMatchesForDate(int offsetDays) async {
+    final d = DateTime.now().add(Duration(days: offsetDays));
+    final ymd =
+        '${d.year}${d.month.toString().padLeft(2, '0')}${d.day.toString().padLeft(2, '0')}';
+    final results = await Future.wait([
+      for (final league in kLeagues)
+        if (league.code.isNotEmpty) _fetchLeague(league, ymd),
+    ]);
+    final seen = <String>{};
+    final all = results
+        .expand((e) => e)
+        .where((m) => m.id.isEmpty || seen.add(m.id))
+        .toList();
+    int rank(MatchItem m) => m.isLive ? 0 : (m.isUpcoming ? 1 : 2);
+    all.sort((a, b) {
+      final r = rank(a).compareTo(rank(b));
+      return r != 0 ? r : a.kickoff.compareTo(b.kickoff);
+    });
+    return all;
+  }
+
   static Future<List<MatchItem>> _fetchLeague(
       LeagueInfo league, String date) async {
     try {
@@ -317,12 +339,14 @@ class MatchDetailsData {
   final List<H2hMatch> h2h;
   final List<StandingRow> standings;
   final List<NewsArticle> relatedNews;
+  final List<(String, String)> commentary;
   const MatchDetailsData(this.events, this.homeStats, this.awayStats,
       this.rosters, this.homeLines, this.awayLines,
       {this.h2hSummary = '',
       this.h2h = const [],
       this.standings = const [],
-      this.relatedNews = const []});
+      this.relatedNews = const [],
+      this.commentary = const []});
   bool get isEmpty => events.isEmpty && rosters.isEmpty && homeStats.isEmpty;
 }
 
@@ -572,6 +596,18 @@ extension LiveDataDetails on LiveData {
         h2h: h2h,
         standings: standings,
         relatedNews: related,
+        commentary: ((d['commentary'] as List?) ?? const [])
+            .cast<Map<String, dynamic>>()
+            .map((c) => (
+                  ((c['time'] as Map<String, dynamic>?)?['displayValue']
+                          as String?) ??
+                      '',
+                  (c['text'] as String?) ?? '',
+                ))
+            .where((c) => c.$2.isNotEmpty)
+            .toList()
+            .reversed
+            .toList(),
       );
     } catch (_) {
       return null;
@@ -899,5 +935,51 @@ extension LiveDataClubPlayer on LiveData {
     } catch (_) {
       return null;
     }
+  }
+}
+
+class VideoItem {
+  final String headline, thumbnail, url;
+  final int durationSec;
+  const VideoItem(this.headline, this.thumbnail, this.url, this.durationSec);
+  String get durationLabel =>
+      '${durationSec ~/ 60}:${(durationSec % 60).toString().padLeft(2, '0')}';
+}
+
+extension LiveDataVideos on LiveData {
+  static Future<List<VideoItem>>? _videosCache;
+
+  /// فيديوهات حقيقية من ملخصات مباريات اليوم والغد.
+  static Future<List<VideoItem>> fetchVideos() {
+    return _videosCache ??= _fetchVideos();
+  }
+
+  static Future<List<VideoItem>> _fetchVideos() async {
+    final matches = await LiveData.fetchMatches();
+    final targets = matches.where((m) => m.isReal).take(8).toList();
+    final results = await Future.wait(targets.map((m) async {
+      try {
+        final res = await http
+            .get(Uri.parse(
+                'https://site.api.espn.com/apis/site/v2/sports/soccer/${m.leagueCode}/summary?event=${m.id}'))
+            .timeout(const Duration(seconds: 15));
+        if (res.statusCode != 200) return const <VideoItem>[];
+        final d = jsonDecode(res.body) as Map<String, dynamic>;
+        return ((d['videos'] as List?) ?? const [])
+            .cast<Map<String, dynamic>>()
+            .map((v) => VideoItem(
+                  (v['headline'] as String?) ?? '',
+                  (v['thumbnail'] as String?) ?? '',
+                  'https://www.espn.com/video/clip/_/id/${v['id']}',
+                  (v['duration'] as int?) ?? 0,
+                ))
+            .where((v) => v.headline.isNotEmpty)
+            .toList();
+      } catch (_) {
+        return const <VideoItem>[];
+      }
+    }));
+    final seen = <String>{};
+    return results.expand((e) => e).where((v) => seen.add(v.url)).toList();
   }
 }
